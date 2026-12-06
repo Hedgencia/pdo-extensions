@@ -7,6 +7,7 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 publish.workspace = true
+repository.workspace = true
 # A library (the `Extension`) plus a one-line executable: an installed extension
 # runs the executable, and a Distribution that builds its own PDO can still
 # compile the library in (`pdo_ext_canvas::Canvas`).

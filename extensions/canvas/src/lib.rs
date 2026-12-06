@@ -22,6 +22,7 @@ pub mod domain;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
+use pdo_extension_kit::axum::extract::Request;
 use pdo_extension_kit::axum::http::StatusCode;
 use pdo_extension_kit::axum::response::IntoResponse;
 use pdo_extension_kit::axum::{Json, Router};
@@ -37,6 +38,7 @@ use adapters::sends::SendFolder;
 use adapters::sqlite::SqliteStore;
 use adapters::{cli, http, ui};
 use application::App;
+use tower::ServiceExt;
 
 /// The id of the extension: its routes `/ext/canvas/`, its data folder
 /// `~/.pdo/extensions/canvas/`, the prefix of its Ressource (`canvas/canvas`).
@@ -48,10 +50,24 @@ pub const VIEWS: &str = "views";
 /// The name shown (the UI is in English).
 pub const NAME: &str = "Canvas";
 
+/// What every route answers while `canvas` has no database.
+fn unavailable() -> pdo_extension_kit::axum::response::Response {
+    let body = json!({
+        "error": "unavailable",
+        "message": "canvas could not open its database: see the daemon's log",
+    });
+    (StatusCode::SERVICE_UNAVAILABLE, Json(body)).into_response()
+}
+
 /// The « Canvas » extension.
 #[derive(Default)]
 pub struct Canvas {
     app: OnceLock<Arc<App>>,
+    /// The router of the API, built by `start`. The router `routes` hands out
+    /// is built *before* `start` when the extension is installed (the kit
+    /// reads it for the handshake, the daemon starts the extension after), so
+    /// it answers through this slot rather than owning the app.
+    router: Arc<OnceLock<Router>>,
     /// Where `view` writes its images: `views/` in the data folder.
     views: OnceLock<PathBuf>,
 }
@@ -101,12 +117,14 @@ impl Extension for Canvas {
         let _ = self.views.set(context.data_dir.join(VIEWS));
         match SqliteStore::open(&context.data_dir) {
             Ok(store) => {
-                let _ = self.app.set(Arc::new(App::new(
+                let app = Arc::new(App::new(
                     Arc::new(store),
                     context.host.clone(),
                     Arc::new(Resvg),
                     Arc::new(SendFolder::new(&context.data_dir)),
-                )));
+                ));
+                let _ = self.router.set(http::router(app.clone()));
+                let _ = self.app.set(app);
             }
             // Without a database, `canvas` answers 503 everywhere rather than
             // keep the daemon from starting.
@@ -117,17 +135,24 @@ impl Extension for Canvas {
         }
     }
 
+    /// The API, `/v1/…`, the UI files and the icon. Every request goes to the
+    /// router `start` built; before that, or when the database could not be
+    /// opened, it answers 503.
     fn routes(&self) -> Option<Router> {
-        Some(match self.app.get() {
-            Some(app) => http::router(app.clone()),
-            None => Router::new().fallback(|| async {
-                let body = json!({
-                    "error": "unavailable",
-                    "message": "canvas could not open its database: see the daemon's log",
-                });
-                (StatusCode::SERVICE_UNAVAILABLE, Json(body)).into_response()
-            }),
-        })
+        let started = self.router.clone();
+        Some(Router::new().fallback(move |request: Request| {
+            let started = started.clone();
+            async move {
+                match started.get() {
+                    // A WebSocket's upgrade travels with the request.
+                    Some(router) => match router.clone().oneshot(request).await {
+                        Ok(response) => response,
+                        Err(never) => match never {},
+                    },
+                    None => unavailable(),
+                }
+            }
+        }))
     }
 
     fn cli(&self) -> Option<CliSpec> {
