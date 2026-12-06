@@ -1,0 +1,93 @@
+/*
+ * Excalidraw in PDO's surfaces (design of CAN-1, decision 14): its islands on
+ * the core's `--surface-2` (the popovers' surface), its primary colour the
+ * core's `--primary`, the core's UI font. Both Themes, dark and light, follow
+ * the core's tokens, which `[data-theme]` and `[data-mode]` set. Outside any
+ * layer: Excalidraw's sheet is unlayered, and a layered rule always loses to it.
+ *
+ * Two places: the board, in the page (`.pdo-canvas`), and the portal where
+ * Excalidraw renders its dialogs (Help, Save to, Export image, Mermaid…),
+ * attached to `<body>`, outside the page. Excalidraw rewrites the classes of
+ * that portal: only its own (`.excalidraw-modal-container`) identify it. Only
+ * this extension renders Excalidraw in PDO.
+ */
+.pdo-canvas .excalidraw,
+.pdo-canvas .excalidraw.theme--dark,
+.excalidraw.excalidraw-modal-container,
+.excalidraw.excalidraw-modal-container.theme--dark {
+  --island-bg-color: var(--surface-2);
+  --popup-bg-color: var(--surface-2);
+  --color-primary: var(--primary);
+  --color-primary-darker: var(--primary-hi);
+  --color-primary-darkest: var(--primary-hi);
+  --color-primary-hover: var(--primary-hi);
+  --color-primary-light: var(--selected);
+  --color-surface-primary-container: var(--selected);
+  --color-on-primary-container: var(--primary);
+  --color-brand-hover: var(--primary-hi);
+  --color-brand-active: var(--primary-hi);
+  --ui-font: var(--font-ui);
+  --default-border-color: var(--line-strong);
+  --sidebar-bg-color: var(--surface-2);
+}
+
+/* Removed: the library (its button, « Add to library »), the Web Embed tool
+   (it carries the same test id as the Mermaid entry, which stays: the Web
+   Embed is the one right after Frame), the links to excalidraw.com of the
+   Help dialog (in the portal). */
+.pdo-canvas .default-sidebar-trigger,
+.pdo-canvas .context-menu li[data-testid="addToLibrary"],
+.pdo-canvas .App-toolbar__extra-tools-dropdown [data-testid="toolbar-frame"] + [data-testid="toolbar-embeddable"],
+.excalidraw-modal-container .HelpDialog__header {
+  display: none !important;
+}
+
+/* The cards of the « Save to » dialog: Excalidraw colours each one (lime,
+   pink) inline; they take the core's primary. */
+.excalidraw-modal-container .Card {
+  --card-color: var(--primary) !important;
+  --card-color-darker: var(--primary-hi) !important;
+  --card-color-darkest: var(--primary-hi) !important;
+}
+
+/* The links out of PDO of the dialogs, made plain text (`dialogs.ts`). */
+.excalidraw-modal-container a:not([href]) {
+  color: inherit;
+  text-decoration: none;
+  cursor: inherit;
+}
+
+/* The Nodes de canvas (CAN-5). Excalidraw keeps an embeddable inert until it
+   is activated (« Click to interact »): its terminal keeps that, so moving
+   and resizing stay Excalidraw's; the controls of its header and its form
+   take the pointer at once (design of CAN-1, decision 3), and so does the
+   bar of the core's terminal (who pilots, take the hand, copy). */
+.pdo-canvas .excalidraw__embeddable-container .pdo-node-live,
+.pdo-canvas .excalidraw__embeddable-container .pdo-node-terminal [data-testid="term-toolbar"] button {
+  pointer-events: auto;
+}
+
+/* The Agent and Terminal tools, among Excalidraw's own (NodeTools.tsx): the
+   slot lays them in the bar's flow; a tool one may not use stays visible,
+   greyed. */
+.pdo-canvas .pdo-node-tools {
+  display: contents;
+}
+.pdo-canvas .pdo-node-tool[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Nodes alone selected: no style panel at all (Layers and Actions included),
+   no link popup either; copy, paste and delete stay on the keys and the
+   context menu. */
+.pdo-canvas-board[data-nodes-only="true"] .App-menu__left,
+.pdo-canvas-board[data-nodes-only="true"] .excalidraw-hyperlinkContainer {
+  display: none;
+}
+
+/* « Send to node… » at the top of the context menu (design of CAN-1,
+   decision 9): the accent colour, as the prototype. */
+.pdo-canvas .context-menu .pdo-send-to-node .context-menu-item__label {
+  color: var(--primary);
+}

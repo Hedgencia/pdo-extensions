@@ -1,0 +1,66 @@
+# Publishes a GitHub Release for a pushed tag `v*`: per extension, its manifest, its UI
+# bundle and one executable per platform PDO runs on (see "A Release" in the README).
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+          # Both macOS targets build on Apple silicon (macos-latest); the x86_64 one is a cross build.
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: node scripts/pack.mjs ui
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+        env:
+          CANVAS_UI_DIST: ${{ github.workspace }}/extensions/canvas/ui/dist
+      - run: node scripts/pack.mjs collect --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.target }}
+          path: release/
+  publish:
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/pack.mjs ui
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*
+          path: release/
+          merge-multiple: true
+      - run: node scripts/pack.mjs manifests
+      - name: Publish the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --title "$GITHUB_REF_NAME" \
+            --notes "Extensions in this Release: $(ls release/*.manifest.json | xargs -n1 basename | sed 's/\.manifest\.json//' | paste -sd, -)."

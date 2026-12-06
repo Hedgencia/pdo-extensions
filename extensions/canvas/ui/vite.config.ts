@@ -1,0 +1,155 @@
+// The UI bundle of canvas: an ES module, `canvas.js`, the chunks it loads on
+// demand (`chunks/`, Excalidraw), and Excalidraw's fonts (`fonts/`), which the
+// crate embeds (extensions/canvas/build.rs) and serves under /ext/canvas/ui/.
+// React is not in it, nor the core's shared module `@pdo/extension-ui`: the
+// bundle imports them by bare specifier, and the core's import map resolves
+// them to the front's (ADR-0081 of the core, D11, #32).
+import { cpSync, existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig, type Plugin } from "vitest/config";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+
+const shim = (file: string) => fileURLToPath(new URL(`./src/shims/${file}`, import.meta.url));
+
+// The core's shared module: never embedded (the core's import map resolves
+// it); under Vitest, its test double.
+const SHARED_MODULE = "@pdo/extension-ui";
+
+/** What the core's import map gives the bundle. */
+const EXTERNAL = ["react", "react-dom", "react/jsx-runtime", "react-dom/client", SHARED_MODULE];
+
+const OUT_DIR = process.env.CANVAS_UI_OUT_DIR ?? "dist";
+
+/** Where Excalidraw's fonts are, in its package. */
+const FONTS = fileURLToPath(new URL("./node_modules/@excalidraw/excalidraw/dist/prod/fonts", import.meta.url));
+
+/**
+ * Excalidraw's fonts, served by the daemon (`EXCALIDRAW_ASSET_PATH`) rather
+ * than fetched from a CDN. Without Xiaolai (13 MB of CJK handwriting): a
+ * Chinese, Japanese or Korean text falls back to the system's font.
+ */
+function excalidrawFonts(): Plugin {
+  return {
+    name: "canvas-excalidraw-fonts",
+    apply: "build",
+    closeBundle() {
+      if (!existsSync(FONTS)) throw new Error(`no Excalidraw fonts in ${FONTS}`);
+      for (const family of readdirSync(FONTS)) {
+        if (family === "Xiaolai") continue;
+        cpSync(join(FONTS, family), join(OUT_DIR, "fonts", family), { recursive: true });
+      }
+    },
+  };
+}
+
+/**
+ * Excalidraw falls back to esm.sh for a font it cannot load from its asset
+ * path: point that fallback at the daemon too, so that nothing leaves PDO (a
+ * missing font answers 404 there).
+ */
+function noCdnFallback(): Plugin {
+  return {
+    name: "canvas-no-cdn-fallback",
+    apply: "build",
+    transform(code, id) {
+      if (!id.includes("@excalidraw/excalidraw") || !code.includes("https://esm.sh/")) return null;
+      return {
+        code: code.replaceAll("`https://esm.sh/", '`${location.origin}/ext/canvas/ui/fallback/'),
+        map: null,
+      };
+    },
+  };
+}
+
+/** The scheme of a node's link (src/nodes.ts). */
+const NODE_LINK = "pdo-canvas-node:";
+
+/**
+ * Excalidraw draws a link icon on every element that has a link, an
+ * embeddable included, and has no option to skip it: a node's Element (whose
+ * link names the node, design of CAN-1) gets none. The build fails if
+ * Excalidraw's `renderLinkIcon` is no longer where this looks for it.
+ */
+function noLinkIconOnNodes(): Plugin {
+  // `regularLink: null, elementLink: null }; var renderLinkIcon = (element, …) => { if (element.link &&`
+  const pattern =
+    /(regularLink:\s*null,\s*elementLink:\s*null\s*\}[;,]?\s*(?:var\s+)?[\w$]+\s*=\s*\(\s*([\w$]+)\s*,[^)]*\)\s*=>\s*\{\s*if\s*\(\s*)\2\.link\s*&&/;
+  let patched = false;
+  return {
+    name: "canvas-no-link-icon-on-nodes",
+    apply: "build",
+    transform(code, id) {
+      if (!id.includes("@excalidraw/excalidraw") || !code.includes("regularLink")) return null;
+      const match = pattern.exec(code);
+      if (!match) return null;
+      patched = true;
+      const element = match[2];
+      return {
+        code: code.replace(pattern, `$1${element}.link&&!String(${element}.link).startsWith(${JSON.stringify(NODE_LINK)})&&`),
+        map: null,
+      };
+    },
+    buildEnd(error) {
+      if (!error && !patched) throw new Error("Excalidraw's renderLinkIcon was not found: a node would show a link icon");
+    },
+  };
+}
+
+/**
+ * `react-dom`, through a shim that adds what the core's shared module lacks
+ * (`unstable_batchedUpdates`, imported by name by Excalidraw); the shim itself
+ * imports the shared module.
+ */
+function sharedReactDom(): Plugin {
+  const reactDom = shim("react-dom.ts");
+  return {
+    name: "canvas-shared-react-dom",
+    apply: "build",
+    enforce: "pre",
+    resolveId(id, importer) {
+      if (id === "react-dom" && importer !== reactDom) return reactDom;
+      return null;
+    },
+  };
+}
+
+export default defineConfig(({ command }) => ({
+  plugins: [sharedReactDom(), react(), tailwindcss(), excalidrawFonts(), noCdnFallback(), noLinkIconOnNodes()],
+  resolve: {
+    // CommonJS packages that would `require("react")` in the browser.
+    alias: [
+      { find: /^use-sync-external-store\/(shim\/)?with-selector(\.js)?$/, replacement: shim("with-selector.ts") },
+      { find: /^use-sync-external-store\/shim(\/index\.js)?$/, replacement: shim("use-sync-external-store-shim.ts") },
+    ],
+  },
+  // The bundle runs in the browser, without `process`: the packages that read
+  // NODE_ENV take their production branch. Not under Vitest, which tests with
+  // React's development build (`act`).
+  define: command === "build" ? { "process.env.NODE_ENV": JSON.stringify("production") } : {},
+  build: {
+    // build.rs sets CANVAS_UI_OUT_DIR to a folder of cargo's OUT_DIR: a cargo
+    // build never writes into the source tree.
+    outDir: OUT_DIR,
+    emptyOutDir: true,
+    lib: { entry: "src/index.tsx", formats: ["es"], fileName: () => "canvas.js" },
+    rollupOptions: {
+      // `react-dom` is external only from its shim (`sharedReactDom`).
+      external: (id, importer) =>
+        EXTERNAL.includes(id) && (id !== "react-dom" || importer === shim("react-dom.ts")),
+      // Imported by a path relative to canvas.js: /ext/canvas/ui/chunks/….
+      output: { chunkFileNames: "chunks/[name]-[hash].js", minify: true },
+    },
+    cssCodeSplit: false,
+    minify: true,
+  },
+  test: {
+    environment: "jsdom",
+    globals: true,
+    setupFiles: ["./src/test/setup.ts"],
+    alias: { [SHARED_MODULE]: fileURLToPath(new URL("./src/test/extensionUi.tsx", import.meta.url)) },
+    css: false,
+    testTimeout: 30_000,
+  },
+}));

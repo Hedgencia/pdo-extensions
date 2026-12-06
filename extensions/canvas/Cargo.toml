@@ -1,0 +1,54 @@
+[package]
+# The « Canvas » extension (id `canvas`): infinite Excalidraw canvases, listed
+# by Projet, stored in the extension's own SQLite database (CAN-1).
+name = "pdo-ext-canvas"
+description = "PDO extension « Canvas »: Excalidraw canvases, by Project"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+# A library (the `Extension`) plus a one-line executable: an installed extension
+# runs the executable, and a Distribution that builds its own PDO can still
+# compile the library in (`pdo_ext_canvas::Canvas`).
+[lib]
+name = "pdo_ext_canvas"
+path = "src/lib.rs"
+
+[[bin]]
+name = "canvas-extension"
+path = "src/main.rs"
+
+# The UI bundle is embedded at compile time: see build.rs (CANVAS_UI_DIST, or
+# a local build of ui/ when its dependencies are installed).
+build = "build.rs"
+
+[dependencies]
+# The kit re-exports the whole extension API (`Extension`, `Host`, axum,
+# serde_json): this extension depends on it alone, never on another extension
+# nor on a Distribution.
+pdo-extension-kit.workspace = true
+# Same majors as the core: rusqlite 0.32 links the libsqlite3-sys 0.30 the
+# core's sqlx already links (one `sqlite3` per binary).
+rusqlite = { workspace = true }
+serde = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+# The live connections (ADR-0011): their rooms and channels, in the daemon's
+# tokio.
+tokio = { version = "1", features = ["rt", "sync", "macros", "time"] }
+# Flushes the answer to a client's Close before the WebSocket is dropped.
+futures-util = { workspace = true }
+# The CLI (`pdo ext canvas`) relays the API: one request to the router, in the
+# daemon.
+tower = { workspace = true }
+# `view` and `export`: the SVG of a scene rasterized in PNG (ADR-0011).
+resvg = { workspace = true }
+wuff = { workspace = true }
+skrifa = { workspace = true }
+# The images of a `.excalidraw` export, inlined as `data:` URLs.
+base64 = { workspace = true }
+
+[dev-dependencies]
+tokio.workspace = true
+tempfile.workspace = true
+tokio-tungstenite.workspace = true

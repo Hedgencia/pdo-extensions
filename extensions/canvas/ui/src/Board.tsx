@@ -1,0 +1,1167 @@
+// A Canvas open: Excalidraw (MIT), whole, without what calls an external
+// service (design of CAN-1, decision 14): no collaboration nor excalidraw.com
+// links, no Excalidraw+, no AI, no library, no Web Embed, no theme toggle (the
+// mode follows PDO). Its main menu: Open, Export, Save as image, Find, Help,
+// Reset canvas, the background colour.
+//
+// The daemon keeps the scene (ADR-0011): loaded once, then the changes are
+// saved as they come (at most every SAVE_INTERVAL ms), the changed Elements
+// only, and the images once. Each new version of the scene saved, its image
+// (an SVG) follows a moment later, for `pdo ext canvas view` and `export`
+// (render.ts). Live: what the others save comes back through the Canvas's
+// connection and is reconciled the way Excalidraw does it; their named
+// pointers, selections and avatars are Excalidraw's own collaborators.
+// Who may only read looks in Excalidraw's view mode; a pill top right says
+// so, the sentence of the refusal in its tooltip.
+//
+// Its Nodes de canvas (CAN-5): the Agent and Terminal tools in Excalidraw's
+// bar (NodeTools.tsx); a press and a release on the canvas draw a node's
+// frame (the daemon creates it: an Agent not started, a Terminal started) as an
+// `embeddable` Element whose link names it, the only
+// embeddables Excalidraw shows here; Excalidraw renders each with NodeCard
+// (its form, the core's session terminal), moves and resizes it as a shape.
+// Their state comes with them, then live through the Canvas's connection.
+//
+// Their comfort (CAN-6): under 50 % of zoom a node shows its name and state
+// only, off screen it holds no terminal (NodeCard); its header puts it in
+// full screen on the board (NodeFullScreen), the detail drawer (CAN-7) at its
+// right. An Element showing a node it was
+// not known to show (pasted, duplicated, from another Canvas) gets a new node
+// of the same configuration, not started (nodeScene.ts): never a second
+// session. Deleting the Element of a node holding a session asks first, then
+// terminates it; Ctrl+Z (or the toast's Undo) brings it back, ended.
+//
+// « Send to node… » (CAN-8): at the top of Excalidraw's context menu
+// (SendMenuItem.tsx) or Ctrl+Shift+Enter, for a selection that holds more
+// than nodes; its PNG, light, goes to a running Agent of any readable Canvas
+// (SendToNode.tsx). « Go to node » opens the node's Canvas, centres the node
+// and activates its terminal. A node renamed draws the image of the scene
+// again: `view` shows its new name.
+// Loaded in its own chunk: the page and its tests never load Excalidraw.
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  CaptureUpdateAction,
+  Excalidraw,
+  MainMenu,
+  exportToBlob,
+  exportToSvg,
+  getCommonBounds,
+  newElementWith,
+  reconcileElements,
+  restoreElements,
+  sceneCoordsToViewportCoords,
+  viewportCoordsToSceneCoords,
+} from "@excalidraw/excalidraw";
+import type { ExcalidrawImperativeAPI, BinaryFiles, AppState, BinaryFileData } from "@excalidraw/excalidraw/types";
+import type { OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
+import type { RemoteExcalidrawElement } from "@excalidraw/excalidraw/data/reconcile";
+import { Lock } from "lucide-react";
+import { toast, Tooltip } from "@pdo/extension-ui";
+import { ApiError, GENERIC_REFUSAL, refusalOf, type Api, type Canvas, type CanvasNode, type HarnessCatalog, type NodeKind, type StoredElement } from "./api";
+import { blobToDataUrl, dataUrlToBytes } from "./model";
+import { SceneSaver, sendPending, type HeldFile } from "./saver";
+import { IMAGE_PADDING, SceneRenderer, forImage, imageOrigin, sceneToDraw } from "./render";
+import { registerFlush } from "./flush";
+import { useTheme } from "./theme";
+import { tameDialogs } from "./dialogs";
+import { collaborators, LiveLink, selectedIds, type Presence } from "./live";
+import NodeCard, { NodesContext } from "./NodeCard";
+import NodeFullScreen from "./NodeFullScreen";
+import { ConfirmDeleteNodes } from "./NodeRows";
+import NodeTools, { useToolbarSlot } from "./NodeTools";
+import NodeDrawer, { DRAWER_WIDTH } from "./NodeDrawer";
+import { activatedByClick, centeredScroll, defaultFolderOf, elementId, formToSend, formValues, isNodeElement, nodeIdOf, nodeLink, posedRect, refusalText } from "./nodes";
+import { deletionsToConfirm, isCompact, onScreen, unknownElements, type NodeElement } from "./nodeScene";
+import SendMenuItem, { useContextMenuSlot } from "./SendMenuItem";
+import SendToNode, { type Selection } from "./SendToNode";
+import { canSend, isSendShortcut, onNodeFocus, requestNodeFocus, selectionToSend, takeNodeFocus } from "./send";
+import type { SendTarget } from "./api";
+
+/** A node's Element as the board last saw it (Excalidraw's JSON). */
+type SeenElement = { id: string; type: string; link?: string | null; isDeleted: boolean };
+
+/** The custom tool of Excalidraw a node is posed with. */
+const NODE_TOOL = "pdo-node";
+
+/** The padding around a selection sent to a node, in canvas units. */
+const SEND_PADDING = 16;
+
+/** The longest a change waits before it is saved, in ms: the others see it about that late. */
+const SAVE_INTERVAL = 150;
+
+interface Loaded {
+  sceneVersion: number;
+  renderVersion: number | null;
+  elements: StoredElement[];
+  files: BinaryFiles;
+  background: string | null;
+  saver: SceneSaver;
+}
+
+export default function Board({
+  api,
+  canvas,
+  onError,
+  onOpenCanvas,
+}: {
+  api: Api;
+  canvas: Canvas;
+  onError: (message: string) => void;
+  /** Opens another Canvas (« Go to node » to a node of it). */
+  onOpenCanvas?: (id: string) => void;
+}) {
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const theme = useTheme();
+  /** Why the live connection says this browser only looks, as a person reads it; `null` when it draws. */
+  const [liveReadOnly, setLiveReadOnly] = useState<string | null>(null);
+  const readOnlyWhy = liveReadOnly ?? refusalOf(canvas, "write");
+  const readOnly = readOnlyWhy !== undefined;
+  const [excalidraw, setExcalidraw] = useState<ExcalidrawImperativeAPI | null>(null);
+  const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
+  const [connected, setConnected] = useState(false);
+  const link = useRef<LiveLink | null>(null);
+  // The nodes of the Canvas, by id; the harnesses of the instance; the
+  // folder its nodes start in by default.
+  const [nodes, setNodes] = useState<ReadonlyMap<string, CanvasNode>>(new Map());
+  const [catalog, setCatalog] = useState<HarnessCatalog | null>(null);
+  const [defaultFolder, setDefaultFolder] = useState("~ (your home)");
+  const [justPosed, setJustPosed] = useState<ReadonlySet<string>>(new Set());
+  const [placing, setPlacing] = useState<NodeKind | null>(null);
+  const placingRef = useRef<NodeKind | null>(null);
+  placingRef.current = placing;
+  /** The frame being drawn with a node tool, in pixels of the board. */
+  const [drawing, setDrawing] = useState<CSSProperties | null>(null);
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const toolbarSlot = useToolbarSlot(readOnly ? null : root);
+  const names = useRef(new Map<string, string>());
+  /** The node whose detail the drawer shows (CAN-7). */
+  const [details, setDetails] = useState<string | null>(null);
+  const closeDetails = useCallback(() => setDetails(null), []);
+  /** Whether the nodes of the Canvas were read once. */
+  const [nodesLoaded, setNodesLoaded] = useState(false);
+  /** The selection being sent to a node. */
+  const [sending, setSending] = useState<Selection | null>(null);
+  /** The node whose terminal Excalidraw activated last. */
+  const activated = useRef<string | null>(null);
+  names.current = new Map([...nodes.values()].map((n) => [n.id, n.name]));
+  /** The nodes as last known, at once (a change of the scene reads them before a render). */
+  const nodesRef = useRef(nodes);
+  /** The node each Element of the scene rightly shows: any other is a copy to make. */
+  const shown = useRef(new Map<string, string>());
+  /** Each node's Element as last seen: a new deletion asks first, one gone is put back meanwhile. */
+  const seen = useRef(new Map<string, SeenElement>());
+  /** The Elements whose copy of a node is under way. */
+  const copying = useRef(new Set<string>());
+  /** The deletions waiting for a confirmation: their Elements are back meanwhile. */
+  const [confirming, setConfirming] = useState<NodeElement[] | null>(null);
+  /** The node in full screen on the board. */
+  const [fullScreen, setFullScreen] = useState<string | null>(null);
+  const fullScreenRef = useRef(fullScreen);
+  fullScreenRef.current = fullScreen;
+
+  /** A node as the daemon now says it is: replaces the one held. */
+  const keepNode = useCallback((node: CanvasNode) => {
+    if (node.canvas_id !== canvas.id) return;
+    nodesRef.current = new Map(nodesRef.current).set(node.id, node);
+    setNodes((held) => new Map(held).set(node.id, node));
+  }, [canvas.id]);
+  /** The Elements of nodes seen in the scene, as they are: none is a copy or a deletion of this browser. */
+  const knowElements = useCallback((elements: readonly SeenElement[]) => {
+    for (const e of elements) {
+      if (!isNodeElement(e)) continue;
+      shown.current.set(e.id, nodeIdOf(e.link)!);
+      seen.current.set(e.id, e);
+    }
+  }, []);
+  /** An Element of a node, seen now deleted or not (before Excalidraw says so). */
+  const seenAs = (id: string, isDeleted: boolean) => {
+    const e = seen.current.get(id);
+    if (e) seen.current.set(id, { ...e, isDeleted });
+  };
+  const loadNodes = useCallback(() => {
+    void api.nodes(canvas.id).then(
+      (list) => {
+        nodesRef.current = new Map(list.map((n) => [n.id, n]));
+        setNodes(nodesRef.current);
+        setNodesLoaded(true);
+      },
+      (e: unknown) => onError(`The nodes of the canvas could not load: ${e instanceof Error ? e.message : String(e)}`),
+    );
+  }, [api, canvas.id, onError]);
+
+  useEffect(() => {
+    loadNodes();
+    let live = true;
+    void api.harnesses().then((c) => live && setCatalog(c));
+    void api.projects().then((projects) => {
+      if (live) setDefaultFolder(defaultFolderOf(projects.find((p) => p.id === canvas.project_id)));
+    });
+    return () => {
+      live = false;
+    };
+  }, [api, canvas.project_id, loadNodes]);
+
+  // Load the scene and its images, once per Canvas (the page keys this
+  // component by its id).
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const scene = await api.scene(canvas.id);
+      const files: BinaryFiles = {};
+      await Promise.all(
+        scene.files.map(async (f) => {
+          try {
+            const dataURL = await blobToDataUrl(await api.file(canvas.id, f.id));
+            files[f.id] = { id: f.id, mimeType: f.mime_type, dataURL, created: f.created } as BinaryFiles[string];
+          } catch {
+            // An image that cannot load shows as Excalidraw's broken image.
+          }
+        }),
+      );
+      if (!live) return;
+      knowElements(scene.elements as unknown as SeenElement[]);
+      setLoaded({
+        sceneVersion: scene.scene_version,
+        renderVersion: scene.render_version,
+        elements: scene.elements,
+        files,
+        background: scene.background,
+        saver: new SceneSaver(
+          scene.elements,
+          scene.files.map((f) => f.id),
+          scene.background,
+        ),
+      });
+    })().catch((e: unknown) => {
+      if (live) setFailed(e instanceof Error ? e.message : String(e));
+    });
+    return () => {
+      live = false;
+    };
+  }, [api, canvas.id, knowElements]);
+
+  // The save: the latest scene Excalidraw gave, sent a moment after the last
+  // change, one save at a time.
+  const latest = useRef<{ elements: readonly OrderedExcalidrawElement[]; files: BinaryFiles; background: string } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saving = useRef<Promise<void> | null>(null);
+  const reported = useRef(false);
+
+  const renderer = useRef<SceneRenderer | null>(null);
+
+  // What the others saved, reconciled into the scene Element by Element
+  // (Excalidraw's rule: the higher version, then the lower nonce; an Element
+  // being edited here stays). The copies kept are saved already; the images
+  // they show are fetched.
+  const fetching = useRef(new Set<string>());
+  const applyRemote = useCallback(
+    (remote: StoredElement[], background: string | null) => {
+      if (!loaded || !excalidraw) return;
+      const merged = reconcileElements(
+        excalidraw.getSceneElementsIncludingDeleted(),
+        remote as unknown as RemoteExcalidrawElement[],
+        excalidraw.getAppState(),
+      );
+      const kept = new Map(merged.map((e) => [e.id, e]));
+      // The others' nodes, as the scene now has them: no copy nor deletion of this browser.
+      knowElements(remote.flatMap((r) => kept.get(r.id) ?? []) as SeenElement[]);
+      loaded.saver.acknowledge(
+        remote.filter((r) => {
+          const e = kept.get(r.id);
+          return e?.version === r.version && e.versionNonce === r.versionNonce;
+        }),
+        background,
+      );
+      excalidraw.updateScene({
+        elements: merged,
+        appState: background ? { viewBackgroundColor: background } : undefined,
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+      const held = excalidraw.getFiles();
+      for (const e of merged) {
+        if (e.isDeleted || e.type !== "image" || !e.fileId) continue;
+        const fileId = e.fileId;
+        if (held[fileId] || fetching.current.has(fileId)) continue;
+        fetching.current.add(fileId);
+        void api
+          .file(canvas.id, fileId)
+          .then(async (blob) => {
+            const file = { id: fileId, mimeType: blob.type, dataURL: await blobToDataUrl(blob), created: Date.now() };
+            excalidraw.addFiles([file as BinaryFileData]);
+          })
+          // An image that cannot load shows as Excalidraw's broken image.
+          .catch(() => {})
+          .finally(() => fetching.current.delete(fileId));
+      }
+    },
+    [api, canvas.id, excalidraw, knowElements, loaded],
+  );
+
+  const save = useCallback(async (leaving = false) => {
+    if (!loaded || !latest.current || readOnly) return;
+    if (saving.current) {
+      await saving.current;
+      return save(leaving);
+    }
+    const { elements, files, background } = latest.current;
+    // A copy of a node under way waits for its own node: the scene is saved
+    // once its Element shows it (that change saves again).
+    if (elements.some((e) => !e.isDeleted && isNodeElement(e) && shown.current.get(e.id) !== nodeIdOf(e.link))) return;
+    const pending = loaded.saver.pending(
+      elements as unknown as StoredElement[],
+      files as unknown as Record<string, HeldFile>,
+      background,
+    );
+    if (SceneSaver.empty(pending)) return;
+    const run = (async () => {
+      const sent = await sendPending(loaded.saver, pending, {
+        file: (file) => {
+          const { mimeType, bytes } = dataUrlToBytes(file.dataURL);
+          return api.putFile(canvas.id, file.id, file.mimeType || mimeType, bytes);
+        },
+        scene: (elements, background) =>
+          api.saveScene(canvas.id, elements, background, leaving, link.current?.session),
+      });
+      // A new version of the scene is saved: the copies of the daemon that
+      // beat ours take their place.
+      reported.current = false;
+      if (sent.stale.length > 0) applyRemote(sent.stale, null);
+      for (const reason of sent.refused) onError(`An image could not be saved: ${reason}`);
+      // The one place a new version of the scene is known saved.
+      if (sent.sceneVersion !== null) renderer.current?.sceneSaved(sent.sceneVersion);
+    })();
+    saving.current = run;
+    try {
+      await run;
+    } catch (e) {
+      // Kept for the next change; said once until a save goes through.
+      if (!reported.current) {
+        reported.current = true;
+        onError(`The canvas could not be saved: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    } finally {
+      saving.current = null;
+    }
+  }, [api, applyRemote, canvas.id, loaded, onError, readOnly]);
+
+  /**
+   * The scene with `change` made to the Elements `ids`, through Excalidraw;
+   * one gone from it (a file opened in its place) comes back as last seen.
+   */
+  const changeElements = useCallback(
+    (ids: ReadonlySet<string>, change: { isDeleted?: boolean; link?: string }, capture: boolean) => {
+      const excalidraw = apiRef.current;
+      if (!excalidraw || !mounted.current) return;
+      const scene = excalidraw.getSceneElementsIncludingDeleted();
+      const present = new Set(scene.map((e) => e.id));
+      const back = [...ids].flatMap((id) => (present.has(id) ? [] : (seen.current.get(id) ?? [])));
+      excalidraw.updateScene({
+        elements: [...scene, ...(back as unknown as typeof scene)].map((e) =>
+          ids.has(e.id) ? newElementWith(e, change as never) : e,
+        ),
+        captureUpdate: capture ? CaptureUpdateAction.IMMEDIATELY : CaptureUpdateAction.NEVER,
+      });
+    },
+    [],
+  );
+
+  // Deleting the Element of a node that holds a session (Delete, the menu,
+  // cut, the eraser) ends it: the Element comes back at once, unsaved, and the
+  // board asks. Whether it asked.
+  const askBeforeDeleting = useCallback(
+    (elements: readonly OrderedExcalidrawElement[]) => {
+      const asked = deletionsToConfirm(elements, seen.current, nodesRef.current);
+      for (const e of elements) if (isNodeElement(e)) seen.current.set(e.id, e as unknown as SeenElement);
+      // Its node gone from every Element (another browser deleted it): no full screen left.
+      const full = fullScreenRef.current;
+      if (full && !asked.some((a) => a.node === full)) {
+        if (!elements.some((e) => !e.isDeleted && nodeIdOf(e.link) === full)) setFullScreen(null);
+      }
+      if (asked.length === 0) return false;
+      for (const a of asked) seenAs(a.element, false);
+      changeElements(new Set(asked.map((a) => a.element)), { isDeleted: false }, false);
+      setConfirming((held) => [...(held ?? []), ...asked.filter((a) => !held?.some((h) => h.element === a.element))]);
+      return true;
+    },
+    [changeElements],
+  );
+
+  // A copy of a node (pasted, duplicated, from another Canvas): the daemon
+  // poses a new node of the same configuration, not started, and the Element
+  // shows it. Refused (a Terminal by who may not open one), the Element goes.
+  const copyNode = useCallback(
+    (copy: NodeElement, elements: readonly OrderedExcalidrawElement[]) => {
+      const only = new Set([copy.element]);
+      // Brought back by a redo with the link it had before its copy: its
+      // copy, never started nor shown elsewhere, is still its own.
+      const before = shown.current.get(copy.element);
+      const orphan = before ? nodesRef.current.get(before) : undefined;
+      if (
+        orphan?.state === "not_started" &&
+        !elements.some((e) => e.id !== copy.element && !e.isDeleted && nodeIdOf(e.link) === orphan.id)
+      ) {
+        changeElements(only, { link: nodeLink(orphan.id) }, false);
+        return;
+      }
+      copying.current.add(copy.element);
+      void api
+        .copyNode(copy.node, canvas.id)
+        .then(
+          (node) => {
+            keepNode(node);
+            shown.current.set(copy.element, node.id);
+            changeElements(only, { link: nodeLink(node.id) }, false);
+          },
+          (e: unknown) => {
+            onError(`The node could not be copied: ${e instanceof Error ? e.message : String(e)}`);
+            shown.current.set(copy.element, copy.node);
+            seenAs(copy.element, true);
+            changeElements(only, { isDeleted: true }, false);
+          },
+        )
+        .finally(() => copying.current.delete(copy.element));
+    },
+    [api, canvas.id, changeElements, keepNode, onError],
+  );
+
+  // Confirmed: the sessions end, then their Elements go (Ctrl+Z, or Undo,
+  // brings them back, ended).
+  const deleteConfirmed = useCallback(
+    async (asked: NodeElement[]) => {
+      setConfirming(null);
+      const ended = await Promise.all(
+        asked.map((a) =>
+          api.terminateNode(a.node).then(
+            (node) => {
+              keepNode(node);
+              return a;
+            },
+            (e: unknown) => {
+              onError(`The node could not be terminated: ${e instanceof Error ? e.message : String(e)}`);
+              return null;
+            },
+          ),
+        ),
+      );
+      const gone = ended.filter((a): a is NodeElement => a !== null);
+      if (gone.length === 0) return;
+      const ids = new Set(gone.map((a) => a.element));
+      for (const id of ids) seenAs(id, true);
+      changeElements(ids, { isDeleted: true }, true);
+      setFullScreen((id) => (id && gone.some((a) => a.node === id) ? null : id));
+      const name = names.current.get(gone[0].node) ?? "The node";
+      toast(gone.length === 1 ? `“${name}” terminated and deleted` : `${gone.length} nodes terminated and deleted`, "info", {
+        actionLabel: "Undo",
+        onAction: () => changeElements(ids, { isDeleted: false }, true),
+      });
+    },
+    [api, changeElements, keepNode, onError],
+  );
+
+  // The keys to a node's terminal, after Excalidraw let the pointer in.
+  const focusTerminal = useCallback(
+    (id: string) => {
+      if (!root) return;
+      setTimeout(() => {
+        root
+          .querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"] .xterm-helper-textarea`)
+          ?.focus({ preventScroll: true });
+      }, 150);
+    },
+    [root],
+  );
+
+  const onChange = useCallback(
+    (elements: readonly OrderedExcalidrawElement[], appState: AppState, files: BinaryFiles) => {
+      link.current?.selection(selectedIds(appState.selectedElementIds));
+      // Another tool picked: no node to pose.
+      if (placingRef.current && !(appState.activeTool.type === "custom" && appState.activeTool.customType === NODE_TOOL)) {
+        setPlacing(null);
+      }
+      // A node's terminal activated (Excalidraw's « Click to interact »): the
+      // keys go to it at once, not after a second click.
+      const active = appState.activeEmbeddable;
+      const activeId = active?.state === "active" ? nodeIdOf(active.element.link) : null;
+      if (activeId !== activated.current) {
+        activated.current = activeId;
+        if (activeId) focusTerminal(activeId);
+      }
+      // Nodes alone selected: no style panel, no link (excalidraw.css).
+      if (root) {
+        const selected = elements.filter((e) => appState.selectedElementIds[e.id]);
+        root.dataset.nodesOnly = String(selected.length > 0 && selected.every(isNodeElement));
+      }
+      if (readOnly) return;
+      if (askBeforeDeleting(elements)) return;
+      const unknown = unknownElements(elements, shown.current, copying.current, nodesRef.current);
+      for (const own of unknown.owned) shown.current.set(own.element, own.node);
+      for (const copy of unknown.copies) copyNode(copy, elements);
+      latest.current = { elements, files, background: appState.viewBackgroundColor };
+      if (timer.current) return;
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        void save();
+      }, SAVE_INTERVAL);
+    },
+    [askBeforeDeleting, copyNode, focusTerminal, readOnly, root, save],
+  );
+
+  // Posing a node: the tool picked, a press then a release on the canvas draw
+  // its frame, as Excalidraw draws a rectangle (posedRect). An Agent is posed
+  // not started, selected, its form focused; a Terminal starts at once, in the
+  // Canvas's default folder.
+  const pick = useCallback(
+    (kind: NodeKind) => {
+      setPlacing(kind);
+      excalidraw?.setActiveTool({ type: "custom", customType: NODE_TOOL });
+    },
+    [excalidraw],
+  );
+  const pose = useCallback(
+    async (kind: NodeKind, { x, y, width, height }: { x: number; y: number; width: number; height: number }) => {
+      if (!excalidraw) return;
+      setPlacing(null);
+      excalidraw.setActiveTool({ type: "selection" });
+      let node: CanvasNode;
+      try {
+        node = await api.createNode(canvas.id, { kind });
+      } catch (e) {
+        onError(`The node could not be posed: ${e instanceof Error ? e.message : String(e)}`);
+        return;
+      }
+      keepNode(node);
+      setJustPosed((posed) => new Set(posed).add(node.id));
+      const [element] = restoreElements(
+        [
+          {
+            type: "embeddable",
+            id: elementId(),
+            x,
+            y,
+            width,
+            height,
+            link: nodeLink(node.id),
+            strokeColor: "transparent",
+            backgroundColor: "transparent",
+            fillStyle: "solid",
+            strokeWidth: 1,
+            roughness: 0,
+            roundness: null,
+          } as never,
+        ],
+        null,
+      );
+      shown.current.set(element.id, node.id);
+      seen.current.set(element.id, element as unknown as SeenElement);
+      excalidraw.updateScene({
+        elements: [...excalidraw.getSceneElementsIncludingDeleted(), element],
+        appState: { selectedElementIds: { [element.id]: true } },
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+      if (kind !== "terminal") return;
+      try {
+        keepNode(await api.startNode(node.id, formToSend(kind, formValues(node))));
+      } catch (e) {
+        onError(e instanceof ApiError ? refusalText(e) : `The terminal could not start: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    },
+    [api, canvas.id, excalidraw, keepNode, onError],
+  );
+  // The press of a node tool: its frame follows the pointer until the release.
+  const drawNode = useCallback(
+    (kind: NodeKind, from: { x: number; y: number }) => {
+      const at = (e: PointerEvent) => {
+        const state = apiRef.current?.getAppState();
+        return state ? posedRect(kind, from, viewportCoordsToSceneCoords(e, state)) : null;
+      };
+      const onMove = (e: PointerEvent) => {
+        const state = apiRef.current?.getAppState();
+        const rect = at(e);
+        if (!state || !rect) return;
+        const corner = sceneCoordsToViewportCoords({ sceneX: rect.x, sceneY: rect.y }, state);
+        setDrawing({
+          left: corner.x - state.offsetLeft,
+          top: corner.y - state.offsetTop,
+          width: rect.width * state.zoom.value,
+          height: rect.height * state.zoom.value,
+        });
+      };
+      const onUp = (e: PointerEvent) => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        setDrawing(null);
+        const rect = at(e);
+        if (rect) void pose(kind, rect);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    },
+    [pose],
+  );
+
+  // « Go to node »: the node centred in what the drawer leaves of the view,
+  // selected, its terminal activated (the keys go to it).
+  const goTo = useCallback(
+    (id: string) => {
+      const api = apiRef.current;
+      const element = api?.getSceneElements().find((e) => nodeIdOf(e.link) === id);
+      if (!api || !element) {
+        onError("This node is no longer on the canvas.");
+        return;
+      }
+      const state = api.getAppState();
+      const view = { width: state.width, height: state.height, zoom: state.zoom.value };
+      api.updateScene({
+        appState: {
+          ...centeredScroll(element, view, details ? DRAWER_WIDTH : 0),
+          selectedElementIds: { [element.id]: true },
+          activeEmbeddable: { element, state: "active" },
+        },
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+      // Already active, Excalidraw changes nothing: the focus is given here.
+      focusTerminal(id);
+    },
+    [details, focusTerminal, onError],
+  );
+
+  // What the nodes' cards do: through the daemon, the answer kept.
+  const nodesContext = useMemo<NodesContext>(
+    () => ({
+      nodes,
+      catalog,
+      defaultFolder,
+      canWrite: !readOnly,
+      canOpenTerminal: canvas.rights.open_terminal,
+      canChooseFolder: canvas.rights.choose_folder,
+      refusals: { ...canvas.rights.refusals, ...(readOnlyWhy ? { write: readOnlyWhy } : {}) },
+      justPosed,
+      fullScreen,
+      toggleFullScreen: (id) => setFullScreen((current) => (current === id ? null : id)),
+      details,
+      showDetails: setDetails,
+      start: async (id, values) => {
+        const node = nodes.get(id);
+        const started = await api.startNode(id, formToSend(node?.kind ?? "agent", values));
+        keepNode(started);
+        return started;
+      },
+      rename: async (id, name) => {
+        const renamed = await api.changeNode(id, { name });
+        keepNode(renamed);
+        return renamed;
+      },
+      terminate: async (id) => {
+        const ended = await api.terminateNode(id);
+        keepNode(ended);
+        return ended;
+      },
+      relaunch: async (id) => {
+        const relaunched = await api.relaunchNode(id);
+        keepNode(relaunched);
+        return relaunched;
+      },
+    }),
+    [api, canvas.rights, catalog, defaultFolder, details, fullScreen, justPosed, keepNode, nodes, readOnly, readOnlyWhy],
+  );
+
+  // The live connection, once the scene shows: the others' saves and
+  // presence come in, this browser's pointer and selection go out.
+  const presences = useRef(new Map<string, Presence>());
+  const applyRemoteRef = useRef(applyRemote);
+  applyRemoteRef.current = applyRemote;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const keepNodeRef = useRef(keepNode);
+  keepNodeRef.current = keepNode;
+  const loadNodesRef = useRef(loadNodes);
+  loadNodesRef.current = loadNodes;
+  useEffect(() => {
+    if (!loaded || !excalidraw) return;
+    const others = presences.current;
+    let welcomed = false;
+    const showOthers = () => excalidraw.updateScene({ collaborators: collaborators(others) });
+    const live = new LiveLink(
+      api.live(canvas.id),
+      {
+        welcome: (_session, readOnly, sentence) => {
+          setLiveReadOnly(readOnly ? (sentence ?? GENERIC_REFUSAL) : null);
+          setConnected(true);
+          // Back after a drop: what the nodes did meanwhile.
+          if (welcomed) loadNodesRef.current();
+          welcomed = true;
+        },
+        node: (node) => keepNodeRef.current(node),
+        scene: (scene) => {
+          applyRemoteRef.current(scene.elements, scene.background);
+          renderer.current?.known(scene.scene_version);
+        },
+        elements: (elements, background, version) => {
+          applyRemoteRef.current(elements, background);
+          if (Number.isFinite(version)) renderer.current?.known(version);
+        },
+        presence: (presence) => {
+          others.set(presence.session, presence);
+          showOthers();
+        },
+        left: (session) => {
+          others.delete(session);
+          showOthers();
+        },
+        down: () => {
+          setConnected(false);
+          others.clear();
+          showOthers();
+        },
+      },
+      loaded.sceneVersion,
+    );
+    link.current = live;
+    return () => {
+      link.current = null;
+      live.close();
+      others.clear();
+    };
+  }, [api, canvas.id, excalidraw, loaded]);
+
+  // Leaving the Canvas (another one, the Trash, closing the page) saves what
+  // is still waiting; so does leaving the page (reload, tab closed or hidden),
+  // with a request that outlives it.
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    const now = (leaving: boolean) => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      return saveRef.current(leaving);
+    };
+    const onHide = () => {
+      if (document.visibilityState === "hidden") void now(true);
+    };
+    const onPageHide = () => void now(true);
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onPageHide);
+    const unregister = registerFlush(canvas.id, () => now(false));
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onPageHide);
+      unregister();
+      void now(false);
+    };
+  }, [canvas.id]);
+
+  // Out of the core's UI scale (a CSS `zoom` on its root): Excalidraw maps a
+  // pointer to the scene from screen pixels, and under a zoom it would put a
+  // shape, a node, or the click that activates a node's terminal, away from
+  // the pointer. Excalidraw has its own zoom.
+  useEffect(() => {
+    if (!root) return;
+    const unzoom = () => {
+      const zoom = (root.parentElement as (HTMLElement & { currentCSSZoom?: number }) | null)?.currentCSSZoom ?? 1;
+      root.style.zoom = zoom && zoom !== 1 ? String(1 / zoom) : "";
+    };
+    unzoom();
+    window.addEventListener("resize", unzoom);
+    const observer = new MutationObserver(unzoom);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class"] });
+    return () => {
+      window.removeEventListener("resize", unzoom);
+      observer.disconnect();
+    };
+  }, [root]);
+
+  // Excalidraw's container never scrolls: a focus inside a node partly out
+  // of view (its form, its terminal) would scroll it, the whole UI shifted
+  // with the scene.
+  useEffect(() => {
+    const container = root?.querySelector<HTMLElement>(".excalidraw-container");
+    if (!container) return;
+    const back = () => {
+      if (container.scrollTop !== 0 || container.scrollLeft !== 0) container.scrollTo(0, 0);
+    };
+    container.addEventListener("scroll", back);
+    return () => container.removeEventListener("scroll", back);
+  }, [root, excalidraw]);
+
+  // When and how the last pointer went down on the board: what tells a click
+  // that activates a node's terminal (Excalidraw's pointer state has neither).
+  const pressed = useRef({ at: 0, modifiers: false, down: false });
+  useEffect(() => {
+    if (!root) return;
+    const down = (e: PointerEvent) => {
+      pressed.current = { at: e.timeStamp, modifiers: e.altKey || e.shiftKey || e.metaKey || e.ctrlKey, down: true };
+    };
+    const up = () => {
+      pressed.current.down = false;
+    };
+    root.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    return () => {
+      root.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+    };
+  }, [root]);
+
+  // Its dialogs: no link out of PDO, the focus kept (Escape closes them).
+  useEffect(() => tameDialogs(document), []);
+
+  // Whether Excalidraw is still there: once gone, its scene is empty.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // The image of the scene, drawn by a browser that may draw: the one that
+  // saves. A Canvas opened without an image of its last version gets one.
+  useEffect(() => {
+    if (!loaded || readOnly) return;
+    const current = new SceneRenderer({
+      produce: async () => {
+        const excalidraw = apiRef.current;
+        const scene = sceneToDraw(
+          latest.current,
+          mounted.current && excalidraw
+            ? () => ({
+                elements: excalidraw.getSceneElements(),
+                files: excalidraw.getFiles(),
+                background: excalidraw.getAppState().viewBackgroundColor,
+              })
+            : null,
+        );
+        if (!scene) return null;
+        const elements = forImage(scene.elements, names.current);
+        const origin = imageOrigin(getCommonBounds(elements), IMAGE_PADDING);
+        if (!origin) return null;
+        const svg = await exportToSvg({
+          elements,
+          files: scene.files,
+          exportPadding: IMAGE_PADDING,
+          // The daemon has the fonts: no subsetting at each save.
+          skipInliningFonts: true,
+          // Light, at its size, without the scene inside.
+          appState: {
+            viewBackgroundColor: scene.background,
+            exportBackground: true,
+            exportWithDarkMode: false,
+            exportScale: 1,
+            exportEmbedScene: false,
+          },
+        });
+        return { svg: svg.outerHTML, ...origin };
+      },
+      send: (version, image) => api.putRender(canvas.id, version, image.x, image.y, image.svg),
+      onError: (message) => console.warn(`canvas: the image of the scene could not be sent: ${message}`),
+    });
+    renderer.current = current;
+    current.known(loaded.sceneVersion);
+    if (loaded.renderVersion === null || loaded.renderVersion < loaded.sceneVersion) {
+      current.sceneSaved(loaded.sceneVersion);
+    }
+    return () => {
+      // Leaving: the last save (started by the cleanup above) and its image
+      // still go, from the scene this board held.
+      void Promise.resolve(saving.current)
+        .catch(() => {})
+        .then(() => current.flush())
+        .finally(() => {
+          current.dispose();
+          if (renderer.current === current) renderer.current = null;
+        });
+    };
+  }, [api, canvas.id, loaded, readOnly]);
+  // The names of the nodes are on the image, not in the scene (F8 of CAN-5): a
+  // node renamed, here or elsewhere, draws the image again. Opened, a Canvas
+  // with nodes draws it once too: a node may have been renamed while no
+  // browser had it open.
+  const drawnNames = useRef<ReadonlyMap<string, string> | null>(null);
+  useEffect(() => {
+    if (!loaded || readOnly || !nodesLoaded) return;
+    const now = new Map([...nodes.values()].map((n) => [n.id, n.name]));
+    const before = drawnNames.current;
+    drawnNames.current = now;
+    const renamed = before
+      ? [...now].some(([id, name]) => before.has(id) && before.get(id) !== name)
+      : now.size > 0;
+    if (renamed) renderer.current?.redraw();
+  }, [loaded, readOnly, nodesLoaded, nodes]);
+
+  // « Send to node… »: the selection, when it holds more than nodes, and its
+  // image (a PNG, light, nodes drawn as their frame).
+  const sendable = useCallback(() => {
+    const excalidraw = apiRef.current;
+    return !!excalidraw && canSend(excalidraw.getSceneElements(), excalidraw.getAppState().selectedElementIds);
+  }, []);
+  const openSend = useCallback(() => {
+    const excalidraw = apiRef.current;
+    if (!excalidraw) return;
+    const appState = excalidraw.getAppState();
+    const elements = excalidraw.getSceneElements();
+    if (!canSend(elements, appState.selectedElementIds)) return;
+    // Out of Excalidraw's context menu, if it was open.
+    excalidraw.updateScene({ appState: { contextMenu: null } as never });
+    const shown = forImage(selectionToSend(elements, appState.selectedElementIds), names.current);
+    setSending({
+      count: elements.filter((e) => appState.selectedElementIds[e.id]).length,
+      image: exportToBlob({
+        elements: shown,
+        files: excalidraw.getFiles(),
+        mimeType: "image/png",
+        exportPadding: SEND_PADDING,
+        appState: {
+          viewBackgroundColor: appState.viewBackgroundColor,
+          exportBackground: true,
+          exportWithDarkMode: false,
+          exportScale: 1,
+        },
+      }),
+    });
+  }, []);
+  const closeSend = useCallback(() => setSending(null), []);
+  const menuSlot = useContextMenuSlot(root, sendable);
+
+  // Ctrl+Shift+Enter on the board, not in a node's terminal or form.
+  useEffect(() => {
+    if (!root) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!isSendShortcut(e)) return;
+      const target = e.target as HTMLElement | null;
+      const onBoard = !target || target === document.body || root.contains(target);
+      if (!onBoard || target?.closest?.("[data-node], input, textarea, [contenteditable='true']")) return;
+      if (!sendable()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openSend();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [root, sendable, openSend]);
+
+  // « Go to node »: its Canvas opened, the node centred and its terminal
+  // active (`onChange` focuses it). On this board as soon as it holds the
+  // node: asked from here, or before this Canvas opened.
+  // The toast outlives this board: the page opens the node's Canvas, whichever is open by then.
+  const goToTarget = useCallback(
+    (target: SendTarget) => {
+      requestNodeFocus(target.canvas_id, target.id);
+      onOpenCanvas?.(target.canvas_id);
+    },
+    [onOpenCanvas],
+  );
+  useEffect(() => {
+    if (!loaded || !excalidraw) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const centre = (nodeId: string, tries: number) => {
+      const element = excalidraw.getSceneElements().find((e) => e.link === nodeLink(nodeId));
+      if (!element) {
+        // The scene may still be settling: a few more tries; a node posed by
+        // the CLI has no place until a browser puts it.
+        if (tries > 0) timer = setTimeout(() => centre(nodeId, tries - 1), 200);
+        else onErrorRef.current("This node has no place on the canvas yet: it was posed from the CLI.");
+        return;
+      }
+      excalidraw.scrollToContent(element, { animate: true, duration: 300 });
+      excalidraw.updateScene({
+        appState: { selectedElementIds: { [element.id]: true }, activeEmbeddable: { element, state: "active" } },
+      });
+    };
+    const take = () => {
+      const nodeId = takeNodeFocus(canvas.id);
+      // After Excalidraw's own first scroll (`scrollToContent` of the initial data).
+      if (nodeId) timer = setTimeout(() => centre(nodeId, 10), 100);
+    };
+    take();
+    const stop = onNodeFocus(take);
+    return () => {
+      stop();
+      if (timer) clearTimeout(timer);
+    };
+  }, [canvas.id, excalidraw, loaded]);
+
+  const initialData = useMemo(
+    () =>
+      loaded && {
+        elements: loaded.elements as never,
+        files: loaded.files,
+        appState: loaded.background ? { viewBackgroundColor: loaded.background } : {},
+        // Centred on the content at its zoom (`fitToContent` gives a NaN zoom).
+        scrollToContent: true,
+      },
+    [loaded],
+  );
+
+  if (failed) {
+    return (
+      <div className="flex flex-1 items-center justify-center text-md text-st-failed" role="alert">
+        The canvas could not load: {failed}
+      </div>
+    );
+  }
+  if (!initialData) {
+    return (
+      <div className="flex flex-1 items-center justify-center text-sm text-text-3">
+        Loading the canvas…
+      </div>
+    );
+  }
+  return (
+    <NodesContext.Provider value={nodesContext}>
+    <div
+      ref={setRoot}
+      className="pdo-canvas-board relative min-h-0 min-w-0 flex-1"
+      // What the drawer hides at the right: the full screen stops before it.
+      style={details ? ({ "--pdo-canvas-drawer-width": `${DRAWER_WIDTH}px` } as CSSProperties) : undefined}
+      data-testid="canvas-board"
+    >
+      <NodeTools slot={toolbarSlot} placing={placing} terminalRefusal={refusalOf(canvas, "open_terminal")} onPick={pick} />
+      <SendMenuItem slot={menuSlot} onSend={openSend} />
+      {drawing && (
+        <div
+          className="pointer-events-none absolute z-[3] rounded border border-dashed border-primary bg-primary/5"
+          style={drawing}
+          data-testid="canvas-node-drawing"
+        />
+      )}
+      {sending && (
+        <SendToNode api={api} canvasId={canvas.id} selection={sending} onGoTo={goToTarget} onClose={closeSend} />
+      )}
+      <Excalidraw
+        excalidrawAPI={(a) => {
+          apiRef.current = a;
+          setExcalidraw(a);
+        }}
+        initialData={initialData}
+        onChange={onChange}
+        isCollaborating={connected}
+        onPointerUpdate={({ pointer, button }) => link.current?.pointer(pointer, button)}
+        renderTopRightUI={() => (readOnlyWhy ? <ReadOnlyPill why={readOnlyWhy} /> : null)}
+        theme={theme}
+        name={canvas.name}
+        viewModeEnabled={readOnly}
+        // The board fills the page: its keys (Space to pan, the tools'
+        // shortcuts) work before a first click in it, as on excalidraw.com.
+        // Excalidraw leaves the keys typed in an input, a terminal included.
+        handleKeyboardGlobally
+        aiEnabled={false}
+        // The nodes are the only embeddables shown: nothing from outside PDO.
+        validateEmbeddable={(url) => nodeIdOf(url) !== null}
+        renderEmbeddable={(element, appState) => {
+          const id = nodeIdOf(element.link);
+          if (!id) return null;
+          // A copy waiting for its own node shows none (never the session it copies).
+          if (shown.current.get(element.id) !== id) return <CopyingNode />;
+          const zoom = appState.zoom.value;
+          return <NodeCard nodeId={id} view={{ zoom, compact: isCompact(zoom), onScreen: onScreen(element, appState) }} />;
+        }}
+        // Alt+drag leaves the duplicate where the node was and moves the
+        // node: the one left keeps its session, the one moved is the copy.
+        onDuplicate={(next, prev) => {
+          if (!pressed.current.down) return;
+          const before = new Set(prev.map((e) => e.id));
+          for (const e of next) {
+            const id = !before.has(e.id) && isNodeElement(e) ? nodeIdOf(e.link) : null;
+            const moved = id ? prev.find((p) => p.link === e.link && shown.current.get(p.id) === id) : undefined;
+            if (!id || !moved) continue;
+            shown.current.set(e.id, id);
+            seen.current.set(e.id, e as unknown as SeenElement);
+            shown.current.delete(moved.id);
+          }
+        }}
+        onPointerDown={(tool, state) => {
+          const kind = placingRef.current;
+          if (kind && tool.type === "custom" && tool.customType === NODE_TOOL) {
+            drawNode(kind, { x: state.origin.x, y: state.origin.y });
+          }
+        }}
+        // A click in the middle of a node already selected activates its
+        // terminal too: Excalidraw only does it for one not yet selected.
+        onPointerUp={(tool, state) => {
+          const api = apiRef.current;
+          if (!api || tool.type !== "selection") return;
+          const selected = api.getSceneElements().filter((e) => api.getAppState().selectedElementIds[e.id]);
+          const element = state.hit.element ?? (selected.length === 1 ? selected[0] : null);
+          const click = {
+            element,
+            at: state.origin,
+            dragged: state.drag.hasOccurred,
+            ms: performance.now() - pressed.current.at,
+            modifiers: pressed.current.modifiers,
+          };
+          if (!element || !activatedByClick(click)) return;
+          const active = api.getAppState().activeEmbeddable;
+          if (active?.element.id === element.id && active.state === "active") return;
+          api.updateScene({
+            appState: { activeEmbeddable: { element, state: "active" }, selectedElementIds: { [element.id]: true } },
+          });
+        }}
+        UIOptions={{
+          canvasActions: {
+            toggleTheme: false,
+            saveToActiveFile: false,
+            loadScene: !readOnly,
+            clearCanvas: !readOnly,
+            changeViewBackgroundColor: !readOnly,
+            export: { saveFileToDisk: true },
+            saveAsImage: true,
+          },
+        }}
+      >
+        <MainMenu>
+          {!readOnly && <MainMenu.DefaultItems.LoadScene />}
+          <MainMenu.DefaultItems.Export />
+          <MainMenu.DefaultItems.SaveAsImage />
+          <MainMenu.DefaultItems.SearchMenu />
+          <MainMenu.DefaultItems.Help />
+          {!readOnly && <MainMenu.DefaultItems.ClearCanvas />}
+          {!readOnly && <MainMenu.Separator />}
+          {!readOnly && <MainMenu.DefaultItems.ChangeCanvasBackground />}
+        </MainMenu>
+      </Excalidraw>
+      {fullScreen && <NodeFullScreen nodeId={fullScreen} onLeave={() => setFullScreen(null)} />}
+      {details && (
+        <NodeDrawer nodeId={details} canvasName={canvas.name} onClose={closeDetails} onGoTo={goTo} onFullScreen={setFullScreen} />
+      )}
+      {confirming && (
+        <ConfirmDeleteNodes
+          asked={confirming}
+          nodes={nodes}
+          onConfirm={() => void deleteConfirmed(confirming)}
+          onClose={() => setConfirming(null)}
+        />
+      )}
+    </div>
+    </NodesContext.Provider>
+  );
+}
+
+/** « Read only », and in its tooltip why the board does not draw: the sentence of the refusal. */
+function ReadOnlyPill({ why }: { why: string }) {
+  return (
+    <Tooltip label="Read only" description={why}>
+      <div
+        className="flex max-w-[220px] items-center gap-2 rounded-lg border border-line-strong bg-surface-2 px-3 py-1.5 text-sm text-text-2"
+        tabIndex={0}
+        aria-label={`Read only. ${why}`}
+        data-testid="canvas-read-only"
+      >
+        <Lock size={12} className="shrink-0 text-text-3" />
+        <span>Read only</span>
+      </div>
+    </Tooltip>
+  );
+}
+
+/** An Element pasted or duplicated, while its own node is being posed. */
+function CopyingNode() {
+  return (
+    <div
+      className="flex h-full w-full items-center justify-center rounded border border-dashed border-line-strong bg-surface-0 text-sm text-text-3"
+      data-testid="node-copying"
+    >
+      Copying the node…
+    </div>
+  );
+}

@@ -1,0 +1,65 @@
+// The dressing of Excalidraw (`excalidraw.css`), applied to the DOM Excalidraw
+// renders: in the page, and in the portal of its dialogs, which it attaches to
+// `<body>`, outside the canvas page.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+const SHEET = readFileSync(join(import.meta.dirname, "..", "excalidraw.css"), "utf8");
+
+/** A dialog of Excalidraw, as its portal renders it. */
+function dialog(content: string, dark = false): HTMLElement {
+  const portal = document.createElement("div");
+  portal.className = `excalidraw excalidraw-modal-container${dark ? " theme--dark" : ""}`;
+  portal.innerHTML = `<div class="Modal"><div class="Modal__content">${content}</div></div>`;
+  document.body.appendChild(portal);
+  return portal;
+}
+
+describe("Excalidraw in PDO's surfaces", () => {
+  beforeEach(() => {
+    const style = document.createElement("style");
+    style.textContent = SHEET;
+    document.head.appendChild(style);
+  });
+  afterEach(() => {
+    document.head.innerHTML = "";
+    document.body.innerHTML = "";
+  });
+
+  it("hides the links to excalidraw.com of the Help dialog, rendered outside the page", () => {
+    const portal = dialog(
+      `<div class="HelpDialog"><div class="HelpDialog__header"><a class="HelpDialog__btn" href="https://docs.excalidraw.com">Documentation</a></div><h3>Keyboard shortcuts</h3></div>`,
+    );
+    expect(getComputedStyle(portal.querySelector(".HelpDialog__header")!).display).toBe("none");
+    expect(getComputedStyle(portal.querySelector("h3")!).display).not.toBe("none");
+  });
+
+  it("dresses the dialogs in the core's surfaces and primary, in both themes", () => {
+    for (const dark of [false, true]) {
+      const portal = dialog("<p>Save to disk</p>", dark);
+      const style = getComputedStyle(portal);
+      expect(style.getPropertyValue("--island-bg-color").trim()).toBe("var(--surface-2)");
+      expect(style.getPropertyValue("--color-primary").trim()).toBe("var(--primary)");
+      expect(style.getPropertyValue("--ui-font").trim()).toBe("var(--font-ui)");
+      portal.remove();
+    }
+  });
+
+  it("gives the cards of « Save to » the core's primary, over Excalidraw's inline colour", () => {
+    const portal = dialog(`<div class="Card" style="--card-color: #74b816; --card-color-darker: #66a80f"><button>Save to file</button></div>`);
+    const card = getComputedStyle(portal.querySelector(".Card")!);
+    expect(card.getPropertyValue("--card-color").trim()).toBe("var(--primary)");
+    expect(card.getPropertyValue("--card-color-darker").trim()).toBe("var(--primary-hi)");
+  });
+
+  it("dresses the board in the page the same way", () => {
+    const page = document.createElement("div");
+    page.className = "pdo-canvas";
+    page.innerHTML = `<div class="excalidraw theme--dark"><button class="default-sidebar-trigger">Library</button></div>`;
+    document.body.appendChild(page);
+    const board = page.querySelector<HTMLElement>(".excalidraw")!;
+    expect(getComputedStyle(board).getPropertyValue("--color-primary").trim()).toBe("var(--primary)");
+    expect(getComputedStyle(page.querySelector(".default-sidebar-trigger")!).display).toBe("none");
+  });
+});

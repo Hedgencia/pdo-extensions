@@ -1,0 +1,275 @@
+# L'API HTTP de `canvas`, v1
+
+Servie sous `/ext/canvas/`, au nom de l'Acteur que le core identifie. Le JSON est en anglais. Le
+code : `src/adapters/http.rs`.
+
+- `GET /ext/canvas` : `{"extension": "canvas", "api": ["v1"]}`.
+- `GET /ext/canvas/icon.svg`, `GET /ext/canvas/ui/<fichier>` : l'icône de la barre du haut, le
+  bundle d'UI (`canvas.js`, `chunks/…`, `fonts/…`).
+
+Erreurs : `{"error": <slug>, "message"}` avec `invalid` (400), `not_found` (404), `conflict` (409),
+`session_cap` (409, le Cap de sessions concurrentes est plein), `unavailable` (503, le core ne
+tient pas de Session hébergée), `internal` (500). Un refus de l'Hôte est celui du core : 403 `{"error": "operation_refused",
+"message", "reason", "sentence"}` ; une personne lit `sentence` (la phrase de l'extension de droits,
+sinon la phrase générique du core), jamais `reason`, la cause technique.
+
+## Un Canvas
+
+```json
+{
+  "id": "4f0c…", "name": "Agent cockpit",
+  "project_id": "prj-…", "project_name": "pdo-extensions",
+  "background": null, "scene_version": 12,
+  "created_at": "2026-10-28T21:00:00.000Z", "created_by": "iam:alice",
+  "updated_at": "…", "trashed_at": null, "trashed_by": null,
+  "link": "#/ext/canvas/topbar/end/4f0c…",
+  "rights": { "write": true, "trash": true, "restore": true, "purge": false,
+              "open_terminal": false, "choose_folder": false,
+              "refusals": { "purge": "You can't delete canvases in Project P. Ask a Maintainer of P.",
+                            "open_terminal": "…", "choose_folder": "…" } },
+  "nodes": { "active": 3, "awaiting": 1 }
+}
+```
+
+`project_id` : au plus un Projet, `null` sans. `rights` : ce que l'Acteur pourrait faire, demandé à
+l'Hôte sans rien faire (l'UI grise le geste refusé ; le démon refuse de toute façon) ; `refusals`
+donne, pour chaque droit refusé et lui seul, la phrase que lit une personne (l'infobulle du geste
+grisé) ;
+`open_terminal` et `choose_folder` sont les actions de `canvas/machine` (voir « Les Nodes de
+canvas »). `nodes` : ses nodes qui tiennent une session, et celles d'entre elles qui attendent
+quelqu'un.
+
+## Les routes
+
+| Route | Ce qu'elle fait | Opération (`canvas/canvas`) |
+|---|---|---|
+| `GET /v1/canvases[?project=<id>\|none]` | les Canvas actifs lisibles | `read` de chacun (un refus le cache) |
+| `POST /v1/canvases` `{name, project_id?}` | crée (201) | `create`, dans le Projet donné |
+| `GET /v1/canvases/{id}` | un Canvas, de la Corbeille compris | `read` |
+| `PATCH /v1/canvases/{id}` `{name}` | renomme | `update` |
+| `PUT /v1/canvases/{id}/project` `{project_id}` | rattache, change de Projet, détache (`null`) | `attach`, dans l'ancien et le nouveau Projet |
+| `POST /v1/canvases/{id}/trash` | met à la Corbeille (409 s'il y est), après avoir terminé ses nodes actives | `trash` |
+| `POST /v1/canvases/{id}/restore` | restaure (409 hors Corbeille) | `restore` |
+| `DELETE /v1/canvases/{id}` | supprime pour de bon, depuis la Corbeille (204 ; 409 sinon) | `delete` (Droit de suppression) |
+| `GET /v1/trash[?project=…]` | la Corbeille lisible, la plus récente d'abord | `read` |
+| `GET /v1/rights[?project=<id>]` | `{"create": bool, "refusals": {"create"?: <phrase>}}` dans ce Projet, ou hors Projet | `create`, demandée sans rien faire |
+| `GET /v1/canvases/{id}/scene[?deleted=true]` | la scène : `{canvas_id, scene_version, background, elements, files, render_version}` | `read` |
+| `POST /v1/canvases/{id}/scene` `{elements, background?}` | enregistre des Éléments (409 en Corbeille) : `{applied, scene_version, stale}` ; termine la node dont il supprime le dernier Élément | `update` |
+| `PUT /v1/canvases/{id}/files/{file}` | une image, corps brut, `Content-Type: image/*` (201 neuve, 200 déjà là) | `update` |
+| `GET /v1/canvases/{id}/files/{file}` | ses octets, avec son type | `read` |
+| `PUT /v1/canvases/{id}/render` `{scene_version, x, y, svg}` | l'Image d'une version de scène (409 en Corbeille, ou pour une version que la scène n'a pas eue) : `{kept, scene_version}` | `update` |
+| `GET /v1/canvases/{id}/render` | ce que le démon tient de l'Image (404 sans) | `read` |
+| `GET /v1/canvases/{id}/view[?zone=x,y,w,h]` | le PNG du Canvas, ou d'une zone agrandie (400 hors bornes) | `read` |
+| `GET /v1/canvases/{id}/export?format=png\|svg\|excalidraw` | le Canvas en fichier, en pièce jointe | `read` |
+| `GET /v1/canvases/{id}/live` | la WebSocket du Canvas ouvert (voir « En direct ») ; 403, 404, ou 409 en Corbeille, avant l'upgrade | `read`, et `update` pour dessiner |
+| `GET /v1/events` | la WebSocket des changements des Canvas lisibles (voir « En direct ») | `read` de chacun |
+| `GET /v1/canvases/{id}/nodes` | ses nodes, la plus ancienne d'abord | `read` |
+| `POST /v1/canvases/{id}/nodes` `{kind?, name?, folder?, harness?, model?, effort?, prompt?}` | pose une node, non démarrée (201) | `update` ; `canvas/machine` × `open_terminal` pour un Terminal, × `choose_folder` avec `folder` |
+| `GET /v1/nodes/{id}` | une node | `read` de son Canvas |
+| `PATCH /v1/nodes/{id}` `{name?, folder?, harness?, model?, effort?, prompt?}` | renomme, configure (appliqué à la prochaine relance), change le dossier tant qu'elle n'a pas démarré (409 après) | `update` ; `choose_folder` pour un dossier |
+| `POST /v1/nodes/{id}/start` `{…le formulaire, facultatif}` | applique le formulaire, puis démarre la node (409 si elle tourne ; relance une node terminée) | `update`, et les actions de `canvas/machine` qu'elle demande |
+| `POST /v1/nodes/{id}/terminate` | termine sa session : elle reste, terminée (409 non démarrée) | `update` |
+| `POST /v1/nodes/{id}/relaunch` | relance une node terminée (409 sinon) | `update`, et les actions de `canvas/machine` qu'elle demande |
+| `POST /v1/nodes/{id}/copy` `{canvas_id}` | pose sur `canvas_id` une copie de la node, non démarrée (201) | `read` de son Canvas ; sur `canvas_id`, comme la pose |
+| `GET /v1/caller/node` | la node d'où vient l'appel (son agent ou son shell), 404 d'ailleurs | `read` de son Canvas |
+| `GET /v1/counter` | le compteur de l'icône « Canvas » pour l'appelant (`PageCounter` du core) | aucune |
+| `GET /v1/send-targets` | les nodes Agent qui tournent des Canvas actifs lisibles, chacune avec `canvas_name` (voir « Envoyer à la node ») | `read` de chaque Canvas (un refus la cache) |
+| `POST /v1/nodes/{id}/send[?name=<nom>]` | une image, corps brut : gardée, son chemin déposé dans l'invite de la node, non soumis : `{path, node}` | `read` de son Canvas ; le core demande `session` × `type` |
+
+Les Opérations portent le Projet du Canvas (aucun : hors Projet, le Rôle d'instance décide).
+
+## Les Nodes de canvas
+
+Une node (ADR-0010) est un Agent ou un Terminal posé sur un Canvas. Le démon la crée à la pose,
+non démarrée ; la scène la montre par un Élément `embeddable` dont le lien est
+`pdo-canvas-node:<id>`. Démarrer ouvre sa **Session hébergée** par l'Hôte du core, sous la clé
+`<id>` de la node, au nom de l'Acteur qui démarre, dans le Projet du Canvas : un agent (son
+harnais, son modèle, son effort, son prompt initial ; vides, ceux de l'instance) ou un shell.
+
+```json
+{
+  "id": "9b1e…", "canvas_id": "4f0c…", "kind": "agent", "name": "Infra",
+  "folder": null,
+  "config": { "harness": null, "model": "opus", "effort": "high", "prompt": "Check the drift" },
+  "state": "awaiting_user",
+  "session": { "id": "pdo-hosted-1a2b…", "cwd": "/code/infra", "started_by": { … },
+               "end_reason": null, "wait_message": "Apply the plan?", "terminal_zoom": 100,
+               "started_at": "…", "updated_at": "…" },
+  "link": "pdo-canvas-node:9b1e…",
+  "created_at": "…", "created_by": "iam:alice", "updated_at": "…"
+}
+```
+
+- `state` : `not_started`, puis celui de sa session (`starting`, `running`, `awaiting_user`,
+  `ended`), lu au core à chaque lecture. `session.id` ouvre son terminal (`/sessions/<id>/pty` du
+  core).
+- `folder` : `null`, le dossier par défaut, le dépôt principal du Projet du Canvas, sinon le home
+  du démon (aussi pour un Projet sans dépôt). Un autre dossier, chemin absolu, demande
+  `canvas/machine` × `choose_folder` ; il ne change plus une fois la node démarrée.
+- `config` : celle du formulaire jusqu'au démarrage, puis celle que tient le core ; une
+  modification s'applique à la prochaine relance. Un Terminal n'en a pas.
+- Un Cap plein refuse le démarrage et la relance tout de suite : 409 `session_cap`, le message du
+  core (`session cap reached (20/20 live sessions)`). La node reste non démarrée (ou terminée).
+- Terminer garde la node, terminée ; la relancer reprend la conversation d'un agent quand son
+  harnais le peut, ouvre un shell neuf pour un Terminal, au nom de qui relance.
+- Fermer le navigateur ou redémarrer le démon ne termine aucune node : le core tient ses sessions.
+- `session.started_at` : l'ouverture de sa session, d'où la durée qu'affichent les confirmations.
+- Supprimer l'Élément d'une node (un `POST …/scene` qui marque `isDeleted` un Élément jusque-là
+  affiché) termine sa session, au nom de qui enregistre, si plus aucun Élément de la scène ne la
+  montre ; l'UI le confirme avant. Modifier un Élément déjà supprimé ne termine rien. Restaurer
+  l'Élément (Ctrl+Z) rend la node terminée, relançable.
+- Mettre un Canvas à la Corbeille termine ses nodes actives ; le restaurer les rend terminées. Si
+  le core refuse d'en terminer une, le Canvas reste actif et la réponse porte ce refus.
+- Copier une node (`…/copy`) pose une node neuve, non démarrée, du même genre, du même dossier et
+  de la même configuration (celle de sa session si elle a démarré), nommée « <nom> (copy) » ;
+  jamais une seconde session. L'UI la pose à chaque Élément collé ou dupliqué qui montre une node.
+
+**Le compteur de l'icône** (`GET /v1/counter`, déclaré au core par `with_counter`) : les nodes
+actives (`starting`, `running`, `awaiting_user`) que l'appelant a démarrées ou relancées,
+`accent` dès que l'une attend quelqu'un. Sans extension d'identité (l'appelant est l'opérateur
+local), toutes les nodes actives. Le core le relit à chaque événement de `canvas` et de ses
+Sessions hébergées.
+
+```json
+{ "count": 2, "accent": true, "detail": "2 active nodes you started, 1 awaiting you" }
+```
+
+**`canvas/machine`** : la seconde Ressource de `canvas` au catalogue, ce qu'une node atteint de la
+machine du démon au-delà du dossier par défaut, avec deux actions nommées, `open_terminal` (poser,
+démarrer ou relancer un Terminal) et `choose_folder` (un dossier hors du dossier par défaut). Une
+extension de droits les règle sur cette Ressource ; `iam` les donne par défaut au Maintainer et à
+l'Administrateur, pas au Developer.
+
+Le préambule d'une Session hébergée de `canvas` (`session_preamble`) dit à l'agent ce qu'est une
+Node de canvas, comment voir son Canvas (`pdo ext canvas view`, `--zone`) et où publier ses
+Artefacts live (`$PDO_LIVE_DIR`) ; son environnement (`session_env`) porte `PDO_CANVAS_NODE` et
+`PDO_CANVAS_ID`. `GET /v1/caller/node` reconnaît la node d'un appel quand l'extension d'identité
+nomme son Acteur `<utilisateur>@<id de la session>` (`iam`) ; sinon, le préambule donne l'id du
+Canvas.
+
+## Envoyer à la node
+
+`GET /v1/send-targets` : les nodes Agent dont la session tourne (`running`, `awaiting_user` : le
+core n'écrit que dans celles-là) des Canvas actifs que l'Acteur peut lire, Canvas par Canvas (le plus
+ancien d'abord), chacune comme `GET /v1/nodes/{id}` la rend, plus `canvas_name`. L'UI met celles
+du Canvas ouvert en tête.
+
+`POST /v1/nodes/{id}/send` : le corps est l'image, brute (PNG, JPEG, GIF ou WebP, reconnue à ses
+premiers octets ; 32 Mo au plus). Le démon la garde dans le dossier de données de l'extension
+(`sends/<nom>-<12 hex>.<ext>`, `nom` tiré de `?name=`, `image` sans), hors de tout dépôt, puis
+dépose dans l'invite de la node, par `type_in_session` de l'Hôte (sans Entrée), une ligne qui en
+donne le chemin absolu suivi d'une espace, entre apostrophes s'il contient autre chose que des
+caractères simples (comme un terminal écrit un fichier qu'on y dépose). Réponse : `{path, node}`.
+
+- 400 : pas une image, ou une node Terminal ; 404 : node inconnue ; 409 : la node n'a pas démarré,
+  est terminée, son Canvas est à la Corbeille, ou le core n'a pas pu écrire.
+- 403 : l'Acteur ne lit pas le Canvas de la node, ou le core refuse `session` × `type` (le Droit
+  d'écrire dans la session). Refusé, rien n'est déposé et le fichier est supprimé.
+- Un envoi ne change pas le Canvas : ni événement de `canvas` ni `operation_applied`.
+
+## La scène
+
+`elements` : les Éléments d'Excalidraw, en JSON, tels qu'il les écrit, du plus bas au plus haut
+(son `index` fractionnaire). Chacun porte au moins `id`, `version` et `versionNonce`. À
+l'enregistrement, chaque Élément remplace celui du démon s'il est plus récent : la `version` la
+plus haute gagne, à égalité le `versionNonce` le plus bas (ADR-0011). Un Élément supprimé
+(`isDeleted`) est gardé : une copie plus ancienne ne le fait pas revenir ; `?deleted=true` le rend
+aussi. Un Élément illisible refuse tout l'enregistrement (400). `scene_version` monte quand un
+enregistrement change quelque chose.
+
+`stale` : les copies du démon qui ont battu des Éléments envoyés (même version et nonce plus bas,
+ou version plus haute) ; l'envoyeur les prend à la place des siennes pour converger. Un
+navigateur ouvert en direct met sa session dans l'en-tête `X-Canvas-Session` : le relais ne lui
+renvoie pas ce qu'il vient d'envoyer.
+
+`files` : `[{id, mime_type, created}]`, les images du Canvas, chacune lue par
+`GET …/files/{id}`. Une image est enregistrée une fois et ne change plus sous son id ; 25 Mo au
+plus, `image/*` seulement.
+
+## En direct
+
+`GET /v1/canvases/{id}/live` : une WebSocket par Canvas ouvert (ADR-0011), des messages texte JSON.
+Le démon tient une salle par Canvas ouvert ; le dessin passe toujours par `POST …/scene`, jamais
+par la WebSocket.
+
+Du démon au navigateur :
+
+| `type` | Champs | Quand |
+|---|---|---|
+| `welcome` | `session`, `read_only`, `sentence` | à l'ouverture : la session à mettre dans `X-Canvas-Session`, et pourquoi le navigateur ne dessine pas, en phrase pour une personne (`null` s'il dessine) |
+| `scene` | ceux de `GET …/scene?deleted=true` | en réponse à `sync`, si la scène a bougé depuis la version donnée |
+| `elements` | `scene_version`, `elements`, `background` | après chaque enregistrement d'un autre qui change la scène : les Éléments gardés, et le fond s'il a changé (`null` sinon) |
+| `presence` | `session`, `actor`, `name`, `avatar_url`, `read_only`, `pointer` (`{x, y, tool}` ou `null`), `button`, `selected` | pour chaque autre présent : à l'arrivée de l'un ou de l'autre, puis à chaque changement de son pointeur ou de sa sélection |
+| `left` | `session` | un autre présent est parti |
+| `node` | `node` (une node, comme `GET /v1/nodes/{id}`) | à chaque changement d'une node du Canvas, à tous les présents (son auteur compris) : posée, démarrée, renommée, configurée, en attente, terminée, relancée |
+
+Changement de cette version : `welcome` porte `sentence` (la phrase du refus pour une personne) à la place de `reason` (la cause technique), retiré.
+
+Mettre le Canvas à la Corbeille ferme ses WebSockets. La session est aléatoire ; le relais ne
+saute une session donnée par `X-Canvas-Session` que si elle est celle de l'Acteur qui enregistre.
+
+Le nom vient du core (le `display_name` de l'Acteur, à défaut son nom stocké) : un présent ne peut
+pas se faire passer pour un autre. La présence n'est jamais enregistrée.
+
+Du navigateur au démon : `{"type": "sync", "scene_version"}` (`null` : il ne la connaît pas),
+`{"type": "pointer", "x", "y", "tool", "button"}`, `{"type": "selection", "ids"}`.
+
+`GET /v1/events` : `{"type": <name>, "canvas_id"}` pour chaque événement de Canvas ou de node
+ci-dessous (`scene_saved` excepté), à qui peut lire le Canvas ; `{"type": "resync"}` à un abonné trop lent,
+qui en a manqué : il relit les listes.
+
+## L'Image d'un Canvas
+
+Le navigateur qui enregistre une nouvelle version de scène exporte son SVG un instant après
+(`exportToSvg` d'Excalidraw, thème clair, échelle 1, sans ses polices : les inclure demande de les
+découper à chaque enregistrement) et l'envoie avec la version
+qu'il montre et son coin haut gauche dans le Canvas (`x`, `y` : les bornes des Éléments, moins la
+marge). Le démon en lit la taille : avec `x` et `y`, ce sont les **bornes** de l'Image, en
+coordonnées du Canvas. Il garde l'Image de la version la plus haute (`kept: false` pour une plus
+ancienne) ; 64 Mo au plus (les images y sont incluses). L'Image n'est pas un changement de la
+scène : ni événement ni `operation_applied`.
+
+```json
+{
+  "canvas_id": "4f0c…", "scene_version": 12, "canvas_scene_version": 12, "stale": false,
+  "bounds": { "x": -100, "y": 50, "width": 420, "height": 180 },
+  "rendered_at": "…", "rendered_by": "iam:alice"
+}
+```
+
+`stale` : la scène a changé depuis, sans qu'un navigateur ait encore dessiné l'Image. La scène dit
+aussi la version de son Image (`render_version`, `null` sans) : un navigateur qui peut dessiner et
+l'ouvre en retard envoie l'Image de la version qu'il charge.
+
+`view` rastérise l'Image (`resvg`, avec les polices d'Excalidraw du bundle, sous OFL) sur la couleur
+de fond du Canvas : tout le Canvas, agrandi jusqu'à 2 fois, 2048 px au plus de long ; ou la `zone`
+(`x,y,w,h` en coordonnées du Canvas, qui doit toucher les bornes), agrandie jusqu'à 2048 px de
+long, 8 fois au plus. Le PNG porte en en-têtes ce qu'il montre, chaque rectangle en `x,y,w,h` :
+
+| En-tête | Valeur |
+|---|---|
+| `X-Canvas-Bounds` | les bornes de l'Image |
+| `X-Canvas-Area` | ce que montre le PNG : les bornes, ou la zone |
+| `X-Canvas-Pixels` | la taille du PNG, `w,h` en pixels |
+| `X-Canvas-Scale` | pixels par unité du Canvas |
+| `X-Canvas-Scene-Version` | la version de scène de l'Image |
+| `X-Canvas-Current-Version` | la version de scène actuelle |
+
+`export` : `png` (le PNG de `view`), `svg` (le SVG de l'Image, avec les fichiers WOFF2 des polices
+d'Excalidraw que ses textes nomment, chacun avec son `unicode-range`), `excalidraw` (le fichier
+qu'Excalidraw ouvre : `{type: "excalidraw", version: 2, source, elements, appState, files}`, les
+Éléments non supprimés et leurs images en `data:`). Nommé d'après le Canvas
+(`Content-Disposition`), jamais servi comme une page.
+
+## Les événements
+
+Après chaque mutation réussie, `canvas` publie sur `/ws` (enveloppe `extension_event` du core),
+gardé par la lecture du Canvas, puis l'`operation_applied` :
+
+| `name` | `payload` |
+|---|---|
+| `canvas_created`, `canvas_changed`, `canvas_trashed`, `canvas_restored`, `canvas_purged` | `{"canvas": <Canvas, sans rights ni link>}` |
+| `scene_saved` | `{"canvas_id", "scene_version"}` |
+| `node_created`, `node_changed` | `{"node": <Node>}` |
+
+Un enregistrement qui ne change rien ne publie rien.
