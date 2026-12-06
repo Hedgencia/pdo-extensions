@@ -30,7 +30,12 @@ const extensions = readdirSync("extensions", { withFileTypes: true })
     const dir = join("extensions", entry.name);
     const meta = JSON.parse(readFileSync(join(dir, "extension.json"), "utf8"));
     const cargo = readFileSync(join(dir, "Cargo.toml"), "utf8");
-    const version = /^version\s*=\s*"([^"]+)"/m.exec(cargo)?.[1];
+    // The version is the crate's own, or the workspace's (`version.workspace = true`).
+    const version =
+      /^version\s*=\s*"([^"]+)"/m.exec(cargo)?.[1] ??
+      (/^version\.workspace\s*=\s*true/m.test(cargo)
+        ? /^version\s*=\s*"([^"]+)"/m.exec(readFileSync("Cargo.toml", "utf8"))?.[1]
+        : undefined);
     if (!version) throw new Error(`${dir}/Cargo.toml has no version`);
     return { dir, version, ...meta };
   });
