@@ -833,7 +833,7 @@ mod tests {
         assert_eq!(hosted_session_of(&agent), Some("pdo-hosted-1a2b"));
         let person = Actor::Identified {
             namespace: "iam".into(),
-            id: "louis@example.com".into(),
+            id: "alice@example.com".into(),
         };
         assert_eq!(hosted_session_of(&person), None);
         assert_eq!(hosted_session_of(&Actor::LocalOperator), None);
