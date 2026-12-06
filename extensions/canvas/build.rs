@@ -140,7 +140,7 @@ fn build_with_pnpm(ui: &Path, output: &Path) {
              Either:\n\
              \x20 - point CANVAS_UI_DIST at an already built bundle (absolute path of a \
              `dist/` folder holding {BUNDLE}), for instance in .cargo/config.toml, see \
-             extensions/canvas/README.md, « Le bundle d'UI de canvas »;\n\
+             README.md, « The screen »;\n\
              \x20 - or build it from the sources: install Node.js 22+ and pnpm, then \
              run `pnpm install --frozen-lockfile` in {}.\n",
             ui.join("node_modules").display(),

@@ -1,35 +1,111 @@
-# pdo-canvas
+<h1 align="center">Canvas for PDO</h1>
 
-The **Canvas** extension for [PDO](https://github.com/Loulen/prompt-driven-orchestrator): infinite
-[Excalidraw](https://github.com/excalidraw/excalidraw) canvases to draw, write and keep diagrams,
-notes and lists next to your agents. Apache-2.0.
+<p align="center">
+  <a href="https://github.com/Loulen/pdo-canvas/releases/latest"><img src="https://img.shields.io/github/v/release/Loulen/pdo-canvas?style=flat&amp;label=release&amp;color=10b981" alt="Latest release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-10b981?style=flat" alt="License: Apache 2.0" /></a>
+  <img src="https://img.shields.io/badge/macOS%20%7C%20Linux-10b981?style=flat-square" alt="Supported platforms: macOS and Linux" />
+</p>
 
-A Canvas belongs to at most one PDO Project (or none) and follows that Project's rights. The daemon
-stores the scene Element by Element and nothing calls an external service.
+<p align="center">
+  <strong>Infinite Excalidraw canvases next to your agents.</strong><br/>
+  An extension for <a href="https://github.com/Loulen/prompt-driven-orchestrator">PDO</a>, installed from this repository without restarting PDO.
+</p>
 
-- **A full-window page**, opened by the Canvas icon of the top bar: a sidebar of Canvases grouped by
-  Project, a Trash, and Excalidraw 0.18 (export, import of `.excalidraw`, Mermaid, images).
-- **Live collaboration**: each open Canvas holds a WebSocket with the daemon; what one person saves
-  reaches the others within a second, reconciled Element by Element (highest version, then lowest
-  nonce). Pointers, selections and avatars follow. A Reader follows in view mode.
-- **Canvas nodes**: an Agent or a Terminal drawn on the Canvas. Each is a hosted session of PDO,
-  outside any Run, with its own detail drawer.
-- **The Image of a Canvas**: `pdo ext canvas view` gives a PNG of the whole Canvas or of a zone,
-  which is also how an agent sees its Canvas (a session preamble tells it how).
-- **A CLI**, `pdo ext canvas` ([`docs/cli.md`](extensions/canvas/docs/cli.md)), and an HTTP API
-  ([`docs/api-v1.md`](extensions/canvas/docs/api-v1.md)).
+<h3 align="center"><a href="#install"><ins>Install Canvas</ins></a></h3>
 
-Design decisions: [`docs/adr/`](docs/adr/).
+<!-- Media slots: each scene is docs/assets/readme/<scene>.gif with its poster docs/assets/readme/<scene>.jpg
+     (scenes: boards, collaboration, nodes), filmed on a demo PDO with Canvas installed from its Source.
+     In each <picture>: the reduced-motion <source> takes the poster, the other <source> the GIF
+     (type="image/gif"), the <img> the poster. -->
+<p align="center">
+  <a href="#features"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/boards.jpg"><source srcset="docs/assets/readme/boards.gif" type="image/gif"><img src="docs/assets/readme/boards.jpg" alt="Opening Canvas from the top bar, creating the canvas Release plan in the Project Demo, then drawing Design, Build and Ship linked by arrows" width="960" /></picture></a>
+</p>
 
-## Install it on a PDO
+Infinite [Excalidraw](https://github.com/excalidraw/excalidraw) canvases to draw, write and keep
+diagrams, notes and lists next to your agents. A Canvas belongs to at most one PDO Project (or none)
+and follows that Project's rights. The daemon stores the scene Element by Element and nothing calls
+an external service.
+
+## Features
+
+<table>
+<tr>
+<td width="50%" valign="middle">
+
+### Boards by Project
+
+A full-window page, opened by the Canvas icon of the top bar: a sidebar of Canvases grouped by Project, a Trash, and Excalidraw 0.18 (export, import of `.excalidraw`, Mermaid, images).
+
+[Docs →](extensions/canvas/docs/cli.md)
+
+</td>
+<td width="50%">
+  <!-- scene: boards -->
+  <a href="extensions/canvas/docs/cli.md"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/boards.jpg"><source srcset="docs/assets/readme/boards.gif" type="image/gif"><img src="docs/assets/readme/boards.jpg" alt="Creating a canvas in the Project Demo and drawing a three-step flow with a title" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Live collaboration
+
+Each open Canvas holds a WebSocket with the daemon: what one person saves reaches the others within a second, reconciled Element by Element (highest version, then lowest nonce). Pointers, selections and avatars follow; a Reader follows in view mode.
+
+[Docs →](docs/adr/0011-scene-reconciliee-element-par-element.md)
+
+</td>
+<td width="50%">
+  <!-- scene: collaboration -->
+  <a href="docs/adr/0011-scene-reconciliee-element-par-element.md"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/collaboration.jpg"><source srcset="docs/assets/readme/collaboration.gif" type="image/gif"><img src="docs/assets/readme/collaboration.jpg" alt="Two windows on the same canvas: the left one draws a Review box, the right one adds a note next to it, and each sees the other's edits and pointer" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Agent and Terminal nodes
+
+Draw an Agent or a Terminal on the Canvas. Each is a hosted session of PDO, outside any Run, with its own detail drawer.
+
+[Docs →](docs/adr/0010-node-de-canvas-session-hebergee.md)
+
+</td>
+<td width="50%">
+  <!-- scene: nodes -->
+  <a href="docs/adr/0010-node-de-canvas-session-hebergee.md"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/nodes.jpg"><source srcset="docs/assets/readme/nodes.gif" type="image/gif"><img src="docs/assets/readme/nodes.jpg" alt="Placing a Terminal node under the flow, then running git log and ls in it" width="100%" /></picture></a>
+</td>
+</tr>
+</table>
+
+**Also in the box:**
+
+- **[The Image of a Canvas](extensions/canvas/docs/cli.md)**: `pdo ext canvas view` gives a PNG of the whole Canvas or of a zone, which is also how an agent sees its Canvas (a session preamble tells it how).
+- **[A CLI](extensions/canvas/docs/cli.md)**: `pdo ext canvas`, to create, attach, export, view and drive the nodes of a Canvas.
+- **[An HTTP API](extensions/canvas/docs/api-v1.md)**: the same gestures, versioned.
+- **[Rights](#rights)**: a Canvas of a Project follows the User's Role in that Project.
+- **[Design decisions](docs/adr/)**: the ADRs of the extension.
+
+---
+
+## Install
+
+### Install from the Marketplace
 
 Canvas is an **installed extension**: a process the PDO daemon starts and watches, installed from
 this repository, without restarting PDO.
 
 1. In the Marketplace, add this repository as a Source (`Loulen/pdo-canvas`), or from the command
-   line: `pdo ext source add Loulen/pdo-canvas`.
+   line:
+
+   ```bash
+   pdo ext source add Loulen/pdo-canvas
+   ```
+
 2. Install `canvas`: the Marketplace lists its Capabilities (the powers it declares) and asks for
-   a confirmation; or `pdo ext install canvas --accept-capabilities`.
+   a confirmation; or:
+
+   ```bash
+   pdo ext install canvas --accept-capabilities
+   ```
 
 From a folder, for a build you made yourself: `make build` then `pdo ext install --file dist/canvas`.
 
@@ -39,6 +115,58 @@ The data lives in `~/.pdo/extensions/canvas/` (`canvas.db`, `views/`, the images
 that is the same folder the extension used when a Distribution compiled it in: installing it on an
 instance that had it compiled finds the boards, views and files, with no migration. Removing the
 extension keeps this folder.
+
+---
+
+## Rights
+
+The Resource `canvas/canvas` joins the catalogue of rights. A Canvas of a Project follows the User's
+Role in that Project; one without a Project, their instance Role. Without an extension of rights,
+everything is allowed.
+
+| Right | What it allows |
+|---|---|
+| Read | see and open a Canvas (view mode for a Reader), `view`, `export` |
+| Write | create, draw, rename, attach, move to the Trash, restore; place, start, terminate and relaunch Agent nodes in the default folder |
+| Delete | delete for good from the Trash |
+
+A second Resource, `canvas/machine`, carries two named actions: `open_terminal` (a Terminal node, a
+shell on the daemon's machine) and `choose_folder` (a folder other than the default one).
+
+---
+
+## Developing
+
+Node.js 22+, pnpm 10, Rust.
+
+```bash
+make lint    # typecheck of the screen, rustfmt, clippy
+make test    # vitest of the screen, then the crate's tests
+make build   # the screen, the executable, dist/canvas/
+```
+
+### What it declares
+
+[`extensions/canvas/extension.json`](extensions/canvas/extension.json) is what a Release publishes:
+the capabilities shown before an install, the hooks (`on_event`, `session_env`, `session_preamble`:
+no other is called) and the Version de contrat the extension is built for (Extension API 1.0). A
+test ([`extensions/canvas/tests/release.rs`](extensions/canvas/tests/release.rs)) keeps it equal to
+what the code does.
+
+### The screen
+
+Excalidraw 0.18 has no API to add a tool to its toolbar: the Agent and Terminal tools are rendered
+in a slot placed after the eraser, and placed again when Excalidraw rebuilds its toolbar
+(`NodeTools.tsx`). Excalidraw draws a link icon on every embeddable: the build removes it from the
+nodes (`vite.config.ts`, `noLinkIconOnNodes`) and fails when `renderLinkIcon` changes shape after an
+Excalidraw upgrade.
+
+`build.rs` embeds the built screen: `canvas.js` (React and `@pdo/extension-ui` come from PDO's
+import map), its chunks loaded on demand (`chunks/`) and Excalidraw's fonts (`fonts/`). Two sources,
+the first that applies wins:
+
+- `CANVAS_UI_DIST=<absolute path>`: an already built bundle (the `dist/` of `pnpm run build`);
+- else `pnpm run build` in `extensions/canvas/ui/`, after `pnpm install --frozen-lockfile`.
 
 ### Compile it into a Distribution instead
 
@@ -60,54 +188,7 @@ screen once (`make ui`) and point `CANVAS_UI_DIST` at the absolute path of
 `extensions/canvas/ui/dist`. Remove the installed canvas first (an id cannot be both compiled and
 installed): `pdo ext remove canvas`. The data folder is the same.
 
-## Rights
-
-The Resource `canvas/canvas` joins the catalogue of rights. A Canvas of a Project follows the User's
-Role in that Project; one without a Project, their instance Role. Without an extension of rights,
-everything is allowed.
-
-| Right | What it allows |
-|---|---|
-| Read | see and open a Canvas (view mode for a Reader), `view`, `export` |
-| Write | create, draw, rename, attach, move to the Trash, restore; place, start, terminate and relaunch Agent nodes in the default folder |
-| Delete | delete for good from the Trash |
-
-A second Resource, `canvas/machine`, carries two named actions: `open_terminal` (a Terminal node, a
-shell on the daemon's machine) and `choose_folder` (a folder other than the default one).
-
-## What it declares
-
-`extensions/canvas/extension.json` is what a Release publishes: the capabilities shown before an
-install, the hooks (`on_event`, `session_env`, `session_preamble`: no other is called) and the
-Version de contrat the extension is built for (Extension API 1.0). A test
-(`extensions/canvas/tests/release.rs`) keeps it equal to what the code does.
-
-## Develop
-
-Node.js 22+, pnpm 10, Rust.
-
-```sh
-make lint    # typecheck of the screen, rustfmt, clippy
-make test    # vitest of the screen, then the crate's tests
-make build   # the screen, the executable, dist/canvas/
-```
-
-### The screen
-
-Excalidraw 0.18 has no API to add a tool to its toolbar: the Agent and Terminal tools are rendered
-in a slot placed after the eraser, and placed again when Excalidraw rebuilds its toolbar
-(`NodeTools.tsx`). Excalidraw draws a link icon on every embeddable: the build removes it from the
-nodes (`vite.config.ts`, `noLinkIconOnNodes`) and fails when `renderLinkIcon` changes shape after an
-Excalidraw upgrade.
-
-`build.rs` embeds the built screen: `canvas.js` (React and `@pdo/extension-ui` come from PDO's
-import map), its chunks loaded on demand (`chunks/`) and Excalidraw's fonts (`fonts/`). Two sources,
-the first that applies wins:
-
-- `CANVAS_UI_DIST=<absolute path>`: an already built bundle (the `dist/` of `pnpm run build`);
-- else `pnpm run build` in `extensions/canvas/ui/`, after `pnpm install --frozen-lockfile`.
-
-## Publish a Release
+### Publish a Release
 
 Raise `version` in `Cargo.toml` (`[workspace.package]`), commit, then `git tag v<version> && git push
 origin v<version>`. The `release` workflow builds the four platforms PDO runs on and attaches
@@ -123,3 +204,7 @@ the one of the [template repository](https://github.com/Loulen/pdo-extension-tem
   them.
 - SVG to PNG: [`resvg`](https://github.com/linebender/resvg) (Apache-2.0 or MIT); WOFF2 decoding:
   [`wuff`](https://github.com/nicoburns/wuff) (MIT).
+
+## License
+
+Canvas is free and open source under the [Apache License 2.0](LICENSE).
