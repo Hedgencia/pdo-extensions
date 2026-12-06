@@ -1,6 +1,6 @@
 [package]
 # The « Canvas » extension (id `canvas`): infinite Excalidraw canvases, listed
-# by Projet, stored in the extension's own SQLite database (CAN-1).
+# by Project, stored in the extension's own SQLite database.
 name = "pdo-ext-canvas"
 description = "PDO extension « Canvas »: Excalidraw canvases, by Project"
 edition.workspace = true
@@ -8,6 +8,10 @@ version.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
+# The UI bundle is embedded at compile time: see build.rs (CANVAS_UI_DIST, or
+# a local build of ui/ when its dependencies are installed).
+build = "build.rs"
+
 # A library (the `Extension`) plus a one-line executable: an installed extension
 # runs the executable, and a Distribution that builds its own PDO can still
 # compile the library in (`pdo_ext_canvas::Canvas`).
@@ -18,10 +22,6 @@ path = "src/lib.rs"
 [[bin]]
 name = "canvas-extension"
 path = "src/main.rs"
-
-# The UI bundle is embedded at compile time: see build.rs (CANVAS_UI_DIST, or
-# a local build of ui/ when its dependencies are installed).
-build = "build.rs"
 
 [dependencies]
 # The kit re-exports the whole extension API (`Extension`, `Host`, axum,
