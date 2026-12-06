@@ -42,6 +42,8 @@ futures-util = { workspace = true }
 # The CLI (`pdo ext canvas`) relays the API: one request to the router, in the
 # daemon.
 tower = { workspace = true }
+# The upgrade of a WebSocket travels in the request's extensions (src/lib.rs, `fresh`).
+hyper = { version = "1", default-features = false }
 # `view` and `export`: the SVG of a scene rasterized in PNG (ADR-0011).
 resvg = { workspace = true }
 wuff = { workspace = true }

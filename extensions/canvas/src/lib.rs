@@ -25,6 +25,7 @@ use std::sync::{Arc, OnceLock};
 use pdo_extension_kit::axum::extract::Request;
 use pdo_extension_kit::axum::http::StatusCode;
 use pdo_extension_kit::axum::response::IntoResponse;
+use pdo_extension_kit::axum::routing::any;
 use pdo_extension_kit::axum::{Json, Router};
 use pdo_extension_kit::serde_json::json;
 use pdo_extension_kit::{
@@ -49,6 +50,23 @@ pub const VIEWS: &str = "views";
 
 /// The name shown (the UI is in English).
 pub const NAME: &str = "Canvas";
+
+/// The request as the router of the API must see it. The catch-all route that
+/// took it left the path it captured among the request's extensions, which
+/// the `Path` extractors of the API would read as a parameter of their own: keep
+/// only what the API reads, the caller's Actor, and the upgrade of a WebSocket.
+fn fresh(request: Request) -> Request {
+    let (mut parts, body) = request.into_parts();
+    let mut kept = pdo_extension_kit::axum::http::Extensions::new();
+    if let Some(actor) = parts.extensions.remove::<pdo_extension_kit::Actor>() {
+        kept.insert(actor);
+    }
+    if let Some(upgrade) = parts.extensions.remove::<hyper::upgrade::OnUpgrade>() {
+        kept.insert(upgrade);
+    }
+    parts.extensions = kept;
+    Request::from_parts(parts, body)
+}
 
 /// What every route answers while `canvas` has no database.
 fn unavailable() -> pdo_extension_kit::axum::response::Response {
@@ -138,21 +156,29 @@ impl Extension for Canvas {
     /// The API, `/v1/…`, the UI files and the icon. Every request goes to the
     /// router `start` built; before that, or when the database could not be
     /// opened, it answers 503.
+    ///
+    /// Two catch-all routes rather than a `fallback`: the kit puts its own
+    /// fallback (« no route ») on the router it is handed, which would replace
+    /// ours and make the installed extension serve nothing.
     fn routes(&self) -> Option<Router> {
         let started = self.router.clone();
-        Some(Router::new().fallback(move |request: Request| {
+        let relay = move |request: Request| {
             let started = started.clone();
             async move {
                 match started.get() {
-                    // A WebSocket's upgrade travels with the request.
-                    Some(router) => match router.clone().oneshot(request).await {
+                    Some(router) => match router.clone().oneshot(fresh(request)).await {
                         Ok(response) => response,
                         Err(never) => match never {},
                     },
                     None => unavailable(),
                 }
             }
-        }))
+        };
+        Some(
+            Router::new()
+                .route("/", any(relay.clone()))
+                .route("/{*path}", any(relay)),
+        )
     }
 
     fn cli(&self) -> Option<CliSpec> {

@@ -15,15 +15,27 @@ use tower::ServiceExt;
 
 async fn status(routes: &pdo_extension_kit::axum::Router, uri: &str) -> StatusCode {
     let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
-    routes.clone().oneshot(request).await.unwrap().status()
+    let response = routes.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    if status == StatusCode::INTERNAL_SERVER_ERROR {
+        let body = pdo_extension_kit::axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        eprintln!("{uri}: {}", String::from_utf8_lossy(&body));
+    }
+    status
 }
 
 #[tokio::test]
 async fn routes_taken_before_start_serve_after_it() {
     let folder = tempfile::tempdir().unwrap();
     let canvas = Canvas::new();
-    // The handshake: routes first, nothing started.
-    let routes = canvas.routes().expect("canvas serves routes");
+    // The handshake: routes first, nothing started. The kit then gives the
+    // router its own fallback (« no route »), as here.
+    let routes = canvas
+        .routes()
+        .expect("canvas serves routes")
+        .fallback(|| async { StatusCode::IM_A_TEAPOT });
     assert_eq!(
         status(&routes, "/v1/canvases").await,
         StatusCode::SERVICE_UNAVAILABLE
@@ -36,6 +48,13 @@ async fn routes_taken_before_start_serve_after_it() {
     assert_eq!(status(&routes, "/icon.svg").await, StatusCode::OK);
     assert_eq!(status(&routes, "/ui/canvas.js").await, StatusCode::OK);
     assert_eq!(status(&routes, "/v1/nope").await, StatusCode::NOT_FOUND);
+    // A route with a path parameter reads its own (the catch-all's is not seen).
+    assert_eq!(
+        status(&routes, "/v1/canvases/unknown").await,
+        StatusCode::NOT_FOUND
+    );
+    // The root answers too (`home`).
+    assert_ne!(status(&routes, "/").await, StatusCode::IM_A_TEAPOT);
 }
 
 #[test]
