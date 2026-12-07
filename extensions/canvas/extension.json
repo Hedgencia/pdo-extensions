@@ -6,15 +6,10 @@
   "ui": "canvas.js",
   "readme": "README.md",
   "contract": "1.0",
-  "capabilities": [
-    "add screens",
-    "serve routes",
-    "add a command line (pdo ext canvas)",
-    "declare rights resources (canvas, canvas nodes)",
-    "read events",
-    "open, relaunch and terminate hosted sessions (terminal and agent nodes)",
-    "add environment and a preamble to hosted sessions",
-    "store its own data (database, images)"
-  ],
-  "hooks": ["on_event", "session_env", "session_preamble"]
+  "hooks": ["on_event", "session_env", "session_preamble"],
+  "adds": {
+    "screens": ["Canvas"],
+    "commands": ["canvas"],
+    "web_addresses": ["/ext/canvas/"]
+  }
 }

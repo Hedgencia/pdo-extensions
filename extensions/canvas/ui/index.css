@@ -5,9 +5,9 @@
  * without preflight, and no token value; and it dresses Excalidraw in the
  * core's surfaces (`excalidraw.css`).
  *
- * The Tailwind theme names the core's roles without defining their value, as
- * pm's and iam's do (extensions/iam/ui/index.css): the core's token sheet
- * defines them, per theme, and a utility follows a switch of theme.
+ * The Tailwind theme names the core's roles without defining their value: the
+ * core's token sheet defines them, per theme, and a utility follows a switch of
+ * theme.
  */
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);

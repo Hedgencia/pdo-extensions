@@ -1,0 +1,12 @@
+{
+  "name": "pdo-example-extension-ui",
+  "private": true,
+  "type": "module",
+  "description": "The screen of the example extension, embedded by its executable (src/lib.rs)",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.5"
+  }
+}

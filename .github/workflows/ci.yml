@@ -1,7 +1,10 @@
+# Every extension builds and passes its tests against the kit the workspace pins,
+# the example included (it is never published, but it must keep building).
 name: ci
 on:
   push:
     branches: [main]
+    paths-ignore: [pdo-index.json]
   pull_request:
 permissions:
   contents: read

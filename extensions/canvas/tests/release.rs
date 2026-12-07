@@ -1,7 +1,8 @@
-//! What a Release publishes (`extension.json`, turned into the manifest by
-//! `scripts/pack.mjs`) says the same as the code: the id and name of `manifest()`,
-//! the hooks `#[extension]` declares at the handshake, the Version de contrat
-//! of the kit it is built with, and a README that exists.
+//! What a publication writes into the index (`extension.json`, turned into an
+//! index entry by `scripts/pack.mjs`) says the same as the code: the id and name
+//! of `manifest()`, the hooks `#[extension]` declares at the handshake, the
+//! Version de contrat of the kit it is built with, what it adds, and a README
+//! that exists.
 
 use pdo_ext_canvas::Canvas;
 use pdo_extension_kit::serde_json::{self, Value};
@@ -53,25 +54,47 @@ fn the_release_is_built_for_the_contract_of_the_kit() {
 #[test]
 fn the_readme_the_release_names_exists() {
     let readme = published()["readme"].as_str().unwrap().to_string();
-    // The path is relative to the repository, two folders up.
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(readme);
+    // The path is relative to the extension's folder.
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(readme);
     assert!(path.is_file(), "{} does not exist", path.display());
 }
 
+/// What the index says canvas adds, from which PDO writes the powers shown
+/// before an install: its screens, its command, its web addresses, and nothing
+/// it does not add.
 #[test]
-fn the_capabilities_say_what_canvas_does() {
-    let published = published();
-    let capabilities: Vec<&str> = published["capabilities"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| c.as_str().unwrap())
+fn what_canvas_adds_is_what_the_code_adds() {
+    let canvas = Canvas::new();
+    let adds = &published()["adds"];
+    let screens: Vec<String> = canvas
+        .ui()
+        .expect("canvas has a screen")
+        .catalogue()
+        .into_iter()
+        .map(|contribution| contribution.label)
         .collect();
-    for needed in ["add screens", "serve routes", "read events"] {
-        assert!(capabilities.contains(&needed), "{needed} is missing");
+    assert_eq!(adds["screens"], serde_json::json!(screens));
+    assert!(canvas.cli().is_some());
+    assert_eq!(adds["commands"], serde_json::json!(["canvas"]));
+    assert!(canvas.routes().is_some());
+    assert_eq!(adds["web_addresses"], serde_json::json!(["/ext/canvas/"]));
+    let known = [
+        "screens",
+        "settings_pages",
+        "commands",
+        "web_addresses",
+        "skills",
+    ];
+    for key in adds.as_object().expect("adds is an object").keys() {
+        assert!(
+            known.contains(&key.as_str()),
+            "{key} is not a kind PDO reads"
+        );
     }
-    // It answers no Authorization and identifies nobody: it must not say so.
-    assert!(!capabilities.iter().any(|c| c.contains("Authorization")));
+}
+
+/// The free-text capabilities are gone: PDO writes the powers itself.
+#[test]
+fn extension_json_has_no_capabilities_field() {
+    assert!(published().get("capabilities").is_none());
 }

@@ -1,19 +1,21 @@
 [workspace]
 resolver = "2"
+# One folder per extension under `extensions/`. Each has its own version, in its
+# own `Cargo.toml`: there is no version of the repository.
 members = ["extensions/*"]
 
 [workspace.package]
 edition = "2021"
-version = "0.1.1"
 license = "Apache-2.0"
-repository = "https://github.com/Loulen/pdo-canvas"
+repository = "https://github.com/Loulen/pdo-extensions"
 publish = false
 
 [workspace.dependencies]
-# The kit is the only piece of PDO this extension depends on. It is not on
+# The kit is the only piece of PDO an extension depends on. It is not on
 # crates.io: it is read from the PDO repository, by git `rev` while no tag of the
-# core carries the installed-extension kit (replace with `tag = "v…"` once one does).
-pdo-extension-kit = { git = "https://github.com/Loulen/prompt-driven-orchestrator", rev = "9ae17bc8ce885ba69f7268938df1b993f0128c15" }
+# core carries the current kit (replace with `tag = "v…"` once one does).
+pdo-extension-kit = { git = "https://github.com/Loulen/prompt-driven-orchestrator", rev = "0879c3fe500e34151acc764396dbb60ce1d7f985" }
+serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 uuid = { version = "1", features = ["v4", "v7"] }

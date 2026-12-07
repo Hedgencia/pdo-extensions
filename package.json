@@ -1,6 +1,6 @@
 {
-  "name": "pdo-canvas",
+  "name": "pdo-extensions",
   "private": true,
-  "description": "Packages the Canvas extension (the screen is built in extensions/canvas/ui with pnpm)",
+  "description": "Builds, packages and publishes the PDO extensions of this repository (each screen is built in extensions/<id>/ui with pnpm)",
   "license": "Apache-2.0"
 }

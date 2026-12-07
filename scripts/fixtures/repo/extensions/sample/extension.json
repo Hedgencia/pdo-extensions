@@ -1,0 +1,1 @@
+{ "id": "sample", "name": "Sample", "description": "A starting point.", "bin": "sample-extension", "ui": "ui.js", "contract": "1.0", "hooks": [], "publish": false }

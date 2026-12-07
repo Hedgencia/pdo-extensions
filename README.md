@@ -1,210 +1,93 @@
-<h1 align="center">Canvas for PDO</h1>
+# PDO extensions
 
-<p align="center">
-  <a href="https://github.com/Loulen/pdo-canvas/releases/latest"><img src="https://img.shields.io/github/v/release/Loulen/pdo-canvas?style=flat&amp;label=release&amp;color=10b981" alt="Latest release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-10b981?style=flat" alt="License: Apache 2.0" /></a>
-  <img src="https://img.shields.io/badge/macOS%20%7C%20Linux-10b981?style=flat-square" alt="Supported platforms: macOS and Linux" />
-</p>
+Open source extensions for [PDO](https://github.com/Loulen/prompt-driven-orchestrator), the
+Prompt-Driven Orchestrator. A PDO instance installs them from its Marketplace while it runs, with no
+restart and no rebuild of PDO.
 
-<p align="center">
-  <strong>Infinite Excalidraw canvases next to your agents.</strong><br/>
-  An extension for <a href="https://github.com/Loulen/prompt-driven-orchestrator">PDO</a>, installed from this repository without restarting PDO.
-</p>
+This repository is a **Source d'extensions**: it publishes [`pdo-index.json`](pdo-index.json), the
+index PDO reads to list the extensions, their versions and the files to download.
 
-<h3 align="center"><a href="#install"><ins>Install Canvas</ins></a></h3>
+## Extensions
 
-<!-- Media slots: each scene is docs/assets/readme/<scene>.gif with its poster docs/assets/readme/<scene>.jpg
-     (scenes: boards, collaboration, nodes), filmed on a demo PDO with Canvas installed from its Source.
-     In each <picture>: the reduced-motion <source> takes the poster, the other <source> the GIF
-     (type="image/gif"), the <img> the poster. -->
-<p align="center">
-  <a href="#features"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/boards.jpg"><source srcset="docs/assets/readme/boards.gif" type="image/gif"><img src="docs/assets/readme/boards.jpg" alt="Opening Canvas from the top bar, creating the canvas Release plan in the Project Demo, then drawing Design, Build and Ship linked by arrows" width="960" /></picture></a>
-</p>
+| Extension | What it does | Published |
+| --- | --- | --- |
+| [Canvas](extensions/canvas/README.md) | Infinite Excalidraw canvases, listed by Project, with live collaboration and agent or terminal nodes. | yes |
+| [Example](extensions/example/README.md) | A minimal extension to start from: one hook, one route, one screen. | never: a starting point |
 
-Infinite [Excalidraw](https://github.com/excalidraw/excalidraw) canvases to draw, write and keep
-diagrams, notes and lists next to your agents. A Canvas belongs to at most one PDO Project (or none)
-and follows that Project's rights. The daemon stores the scene Element by Element and nothing calls
-an external service.
+Each extension lives in its own folder, `extensions/<id>/`, with its own README and **its own
+version** (in its `Cargo.toml`): there is no version of the repository.
 
-## Features
+## Install one
 
-<table>
-<tr>
-<td width="50%" valign="middle">
+In PDO, open the Marketplace, add the Source `Loulen/pdo-extensions`, pick an extension and install
+it. From the command line:
 
-### Boards by Project
-
-A full-window page, opened by the Canvas icon of the top bar: a sidebar of Canvases grouped by Project, a Trash, and Excalidraw 0.18 (export, import of `.excalidraw`, Mermaid, images).
-
-[Docs →](extensions/canvas/docs/cli.md)
-
-</td>
-<td width="50%">
-  <!-- scene: boards -->
-  <a href="extensions/canvas/docs/cli.md"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/boards.jpg"><source srcset="docs/assets/readme/boards.gif" type="image/gif"><img src="docs/assets/readme/boards.jpg" alt="Creating a canvas in the Project Demo and drawing a three-step flow with a title" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Live collaboration
-
-Each open Canvas holds a WebSocket with the daemon: what one person saves reaches the others within a second, reconciled Element by Element (highest version, then lowest nonce). Pointers, selections and avatars follow; a Reader follows in view mode.
-
-[Docs →](docs/adr/0011-scene-reconciliee-element-par-element.md)
-
-</td>
-<td width="50%">
-  <!-- scene: collaboration -->
-  <a href="docs/adr/0011-scene-reconciliee-element-par-element.md"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/collaboration.jpg"><source srcset="docs/assets/readme/collaboration.gif" type="image/gif"><img src="docs/assets/readme/collaboration.jpg" alt="Two windows on the same canvas: the left one draws a Review box, the right one adds a note next to it, and each sees the other's edits and pointer" width="100%" /></picture></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Agent and Terminal nodes
-
-Draw an Agent or a Terminal on the Canvas. Each is a hosted session of PDO, outside any Run, with its own detail drawer.
-
-[Docs →](docs/adr/0010-node-de-canvas-session-hebergee.md)
-
-</td>
-<td width="50%">
-  <!-- scene: nodes -->
-  <a href="docs/adr/0010-node-de-canvas-session-hebergee.md"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/nodes.jpg"><source srcset="docs/assets/readme/nodes.gif" type="image/gif"><img src="docs/assets/readme/nodes.jpg" alt="Placing a Terminal node under the flow, then running git log and ls in it" width="100%" /></picture></a>
-</td>
-</tr>
-</table>
-
-**Also in the box:**
-
-- **[The Image of a Canvas](extensions/canvas/docs/cli.md)**: `pdo ext canvas view` gives a PNG of the whole Canvas or of a zone, which is also how an agent sees its Canvas (a session preamble tells it how).
-- **[A CLI](extensions/canvas/docs/cli.md)**: `pdo ext canvas`, to create, attach, export, view and drive the nodes of a Canvas.
-- **[An HTTP API](extensions/canvas/docs/api-v1.md)**: the same gestures, versioned.
-- **[Rights](#rights)**: a Canvas of a Project follows the User's Role in that Project.
-- **[Design decisions](docs/adr/)**: the ADRs of the extension.
-
----
-
-## Install
-
-### Install from the Marketplace
-
-Canvas is an **installed extension**: a process the PDO daemon starts and watches, installed from
-this repository, without restarting PDO.
-
-1. In the Marketplace, add this repository as a Source (`Loulen/pdo-canvas`), or from the command
-   line:
-
-   ```bash
-   pdo ext source add Loulen/pdo-canvas
-   ```
-
-2. Install `canvas`: the Marketplace lists its Capabilities (the powers it declares) and asks for
-   a confirmation; or:
-
-   ```bash
-   pdo ext install canvas --accept-capabilities
-   ```
-
-From a folder, for a build you made yourself: `make build` then `pdo ext install --file dist/canvas`.
-
-### Your boards are kept
-
-The data lives in `~/.pdo/extensions/canvas/` (`canvas.db`, `views/`, the images sent to nodes), and
-that is the same folder the extension used when a Distribution compiled it in: installing it on an
-instance that had it compiled finds the boards, views and files, with no migration. Removing the
-extension keeps this folder.
-
----
-
-## Rights
-
-The Resource `canvas/canvas` joins the catalogue of rights. A Canvas of a Project follows the User's
-Role in that Project; one without a Project, their instance Role. Without an extension of rights,
-everything is allowed.
-
-| Right | What it allows |
-|---|---|
-| Read | see and open a Canvas (view mode for a Reader), `view`, `export` |
-| Write | create, draw, rename, attach, move to the Trash, restore; place, start, terminate and relaunch Agent nodes in the default folder |
-| Delete | delete for good from the Trash |
-
-A second Resource, `canvas/machine`, carries two named actions: `open_terminal` (a Terminal node, a
-shell on the daemon's machine) and `choose_folder` (a folder other than the default one).
-
----
-
-## Developing
-
-Node.js 22+, pnpm 10, Rust.
-
-```bash
-make lint    # typecheck of the screen, rustfmt, clippy
-make test    # vitest of the screen, then the crate's tests
-make build   # the screen, the executable, dist/canvas/
+```sh
+pdo ext source add Loulen/pdo-extensions
+pdo ext available
+pdo ext install canvas --accept-capabilities
 ```
 
-### What it declares
+An installed extension runs with the rights of PDO on its machine, unconfined: install only what you
+trust.
 
-[`extensions/canvas/extension.json`](extensions/canvas/extension.json) is what a Release publishes:
-the capabilities shown before an install, the hooks (`on_event`, `session_env`, `session_preamble`:
-no other is called) and the Version de contrat the extension is built for (Extension API 1.0). A
-test ([`extensions/canvas/tests/release.rs`](extensions/canvas/tests/release.rs)) keeps it equal to
-what the code does.
+## Write your own
 
-### The screen
+Start from [the example](extensions/example/README.md): its README gives the steps to take it out
+into a repository of your own. The guide is in the PDO repository:
+[`docs/reference/extension-development.md`](https://github.com/Loulen/prompt-driven-orchestrator/blob/main/docs/reference/extension-development.md).
 
-Excalidraw 0.18 has no API to add a tool to its toolbar: the Agent and Terminal tools are rendered
-in a slot placed after the eraser, and placed again when Excalidraw rebuilds its toolbar
-(`NodeTools.tsx`). Excalidraw draws a link icon on every embeddable: the build removes it from the
-nodes (`vite.config.ts`, `noLinkIconOnNodes`) and fails when `renderLinkIcon` changes shape after an
-Excalidraw upgrade.
+## Build and test
 
-`build.rs` embeds the built screen: `canvas.js` (React and `@pdo/extension-ui` come from PDO's
-import map), its chunks loaded on demand (`chunks/`) and Excalidraw's fonts (`fonts/`). Two sources,
-the first that applies wins:
+Node.js 22+, pnpm 10 or later, Rust (stable). Linux or macOS (PDO does not run installed
+extensions on Windows).
 
-- `CANVAS_UI_DIST=<absolute path>`: an already built bundle (the `dist/` of `pnpm run build`);
-- else `pnpm run build` in `extensions/canvas/ui/`, after `pnpm install --frozen-lockfile`.
-
-### Compile it into a Distribution instead
-
-The crate is a library plus a one-line executable, so a Distribution that builds its own PDO can
-still compile it in (this is also the way back from an installed canvas):
-
-```toml
-# Cargo.toml of the Distribution
-pdo-ext-canvas = { git = "https://github.com/Loulen/pdo-canvas", tag = "v0.1.0" }
+```sh
+make lint    # the screens' typecheck, rustfmt, clippy
+make test    # the publication tooling's tests, the screens' tests, the crates' tests
+make build   # every screen, every executable, dist/<id>/ for `pdo ext install --file dist/<id>`
 ```
 
-```rust
-// its extension list
-pdo_ext_canvas::Canvas::new()
-```
+The kit, `pdo-extension-kit`, is the only piece of PDO an extension depends on. It is pinned once,
+in the workspace [`Cargo.toml`](Cargo.toml): by git `rev` until a release of PDO carries the current
+kit, by `tag` after.
 
-The crate embeds its screen. A `cargo` build from a git dependency has no `node_modules`: build the
-screen once (`make ui`) and point `CANVAS_UI_DIST` at the absolute path of
-`extensions/canvas/ui/dist`. Remove the installed canvas first (an id cannot be both compiled and
-installed): `pdo ext remove canvas`. The data folder is the same.
+## Publish an extension
 
-### Publish a Release
+1. Raise `version` in `extensions/<id>/Cargo.toml` and commit it on `main`.
+2. Push the tag `<id>-v<version>`, for instance `git tag canvas-v0.2.0 && git push origin canvas-v0.2.0`.
 
-Raise `version` in `Cargo.toml` (`[workspace.package]`), commit, then `git tag v<version> && git push
-origin v<version>`. The `release` workflow builds the four platforms PDO runs on and attaches
-`canvas.manifest.json`, `canvas-ui.js` and one executable per platform to the Release. The layout is
-the one of the [template repository](https://github.com/Loulen/pdo-extension-template).
+The [`release`](.github/workflows/release.yml) workflow then:
 
-## Attributions
+1. **checks the tag** before building anything: the extension exists, it is published, and the tag's
+   version is the one of its `Cargo.toml`. A tag that differs fails here;
+2. **builds that extension only**, for the four platforms PDO runs on (`x86_64-unknown-linux-gnu`,
+   `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`, `aarch64-apple-darwin`);
+3. **publishes an immutable Release**: a draft first, every file attached (`<id>-<platform>`,
+   `<id>-ui.js`, and `<id>.version.json`, the version's index entry), then published. Immutable
+   Releases are on for this repository: a published file never changes;
+4. **regenerates the index** from the published Releases and commits `pdo-index.json` on `main`
+   ([`index`](.github/workflows/index.yml) workflow). Publications run one at a time, since each
+   rewrites the same file. Run that workflow by hand to rebuild the index.
 
-- [Excalidraw](https://github.com/excalidraw/excalidraw) 0.18: MIT.
-- Excalidraw's fonts, served by the daemon and embedded to rasterize the Image: Excalifont, Virgil,
-  Nunito, Lilita One, Cascadia Code, Liberation Sans and Assistant under the SIL Open Font License
-  1.1; Comic Shanns under MIT. The daemon decodes them from WOFF2 to TrueType without modifying
-  them.
-- SVG to PNG: [`resvg`](https://github.com/linebender/resvg) (Apache-2.0 or MIT); WOFF2 decoding:
-  [`wuff`](https://github.com/nicoburns/wuff) (MIT).
+`extension.json` holds what the index says of an extension besides its files:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `name` | Equal to the extension's `manifest()`; a test of each extension checks it. |
+| `description` | One sentence, shown in the Marketplace. |
+| `bin`, `ui` | The executable's name and the screen's entry in `ui/dist/`. |
+| `readme` | The extension's README, relative to its folder. The index gives its address at the tag, so its images show in the Marketplace. |
+| `contract` | The Version de contrat of the kit it is built with (`1.0`); a test checks it. |
+| `hooks` | The hooks of the `Extension` trait it overrides; PDO calls no other. A test checks them against `#[extension]`. |
+| `adds` | What it adds by name: `screens`, `settings_pages`, `commands`, `web_addresses`, `skills`. PDO writes the powers it shows before an install from `hooks` and `adds`. |
+| `publish` | `false` for an extension that is never published (the example). Absent: published by its tags. |
+
+The layout of the index is in the PDO repository:
+[`docs/reference/extension-release.md`](https://github.com/Loulen/prompt-driven-orchestrator/blob/main/docs/reference/extension-release.md).
+The Releases `v0.1.0` and `v0.1.1` predate the index (canvas alone, read by an older PDO): they stay,
+and the index does not list them.
 
 ## License
 
-Canvas is free and open source under the [Apache License 2.0](LICENSE).
+Apache License 2.0, see [LICENSE](LICENSE).

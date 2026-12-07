@@ -1,0 +1,41 @@
+# Regenerates pdo-index.json, the file PDO reads from this repository (its Source),
+# from the published Releases, and commits it on the default branch. Called by
+# release.yml after each publication; run it by hand to rebuild the index.
+name: index
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: write
+# Each publication rewrites the same file: one at a time, none cancelled.
+concurrency:
+  group: pdo-index
+  cancel-in-progress: false
+jobs:
+  index:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Regenerate and commit the index
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git pull --rebase --quiet origin "$BRANCH"
+            node scripts/pack.mjs index --repo "$GITHUB_REPOSITORY"
+            git add pdo-index.json
+            if git diff --cached --quiet; then echo "The index is up to date."; exit 0; fi
+            git commit --quiet -m "Index: regenerated from the published Releases"
+            if git push --quiet origin "HEAD:$BRANCH"; then exit 0; fi
+            git reset --quiet --hard "origin/$BRANCH"
+          done
+          echo "Could not push the index after 3 attempts" >&2
+          exit 1

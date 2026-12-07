@@ -1,0 +1,1 @@
+{ "id": "hello", "name": "Hello", "description": "Says hello.", "bin": "hello-extension", "ui": "hello.js", "readme": "README.md", "contract": "1.0", "hooks": ["on_event"], "adds": { "screens": ["Hello"], "commands": ["hello"] } }

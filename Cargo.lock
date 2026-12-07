@@ -820,8 +820,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdo-example-extension"
+version = "0.2.0"
+dependencies = [
+ "pdo-extension-kit",
+ "serde_json",
+]
+
+[[package]]
 name = "pdo-ext-canvas"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -843,7 +851,7 @@ dependencies = [
 [[package]]
 name = "pdo-extension-api"
 version = "0.52.0"
-source = "git+https://github.com/Loulen/prompt-driven-orchestrator?rev=9ae17bc8ce885ba69f7268938df1b993f0128c15#9ae17bc8ce885ba69f7268938df1b993f0128c15"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?rev=0879c3fe500e34151acc764396dbb60ce1d7f985#0879c3fe500e34151acc764396dbb60ce1d7f985"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -854,7 +862,7 @@ dependencies = [
 [[package]]
 name = "pdo-extension-kit"
 version = "0.52.0"
-source = "git+https://github.com/Loulen/prompt-driven-orchestrator?rev=9ae17bc8ce885ba69f7268938df1b993f0128c15#9ae17bc8ce885ba69f7268938df1b993f0128c15"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?rev=0879c3fe500e34151acc764396dbb60ce1d7f985#0879c3fe500e34151acc764396dbb60ce1d7f985"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -868,7 +876,7 @@ dependencies = [
 [[package]]
 name = "pdo-extension-macros"
 version = "0.52.0"
-source = "git+https://github.com/Loulen/prompt-driven-orchestrator?rev=9ae17bc8ce885ba69f7268938df1b993f0128c15#9ae17bc8ce885ba69f7268938df1b993f0128c15"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?rev=0879c3fe500e34151acc764396dbb60ce1d7f985#0879c3fe500e34151acc764396dbb60ce1d7f985"
 dependencies = [
  "proc-macro2",
  "quote",

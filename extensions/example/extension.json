@@ -1,0 +1,15 @@
+{
+  "id": "example",
+  "name": "Example",
+  "description": "A minimal extension: one hook, one route, one screen.",
+  "bin": "example-extension",
+  "ui": "ui.js",
+  "readme": "README.md",
+  "contract": "1.0",
+  "hooks": ["on_event"],
+  "adds": {
+    "screens": ["Example"],
+    "web_addresses": ["/ext/example/"]
+  },
+  "publish": false
+}

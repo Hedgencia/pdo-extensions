@@ -1,14 +1,35 @@
-# Publishes a GitHub Release for a pushed tag `v*`: per extension, its manifest, its UI
-# bundle and one executable per platform PDO runs on (see "A Release" in the README).
+# Publishes ONE extension for a pushed tag `<id>-v<version>` (canvas-v0.2.0):
+#   1. check:   the tag names an extension of extensions/ that is published, at the
+#               version of its Cargo.toml; otherwise the workflow fails here, before
+#               anything is built;
+#   2. build:   that extension only, for the four platforms PDO runs on;
+#   3. publish: an immutable Release (a draft, every file attached, then published):
+#               the executables, the screen's bundle and the version's index entry;
+#   4. index:   pdo-index.json regenerated from the published Releases and committed
+#               on the default branch, one publication at a time (index.yml).
 name: release
 on:
   push:
-    tags: ["v*"]
+    tags: ["*-v*"]
 permissions:
-  contents: write
+  contents: read
 jobs:
+  check:
+    runs-on: ubuntu-22.04
+    outputs:
+      id: ${{ steps.tag.outputs.id }}
+      crate: ${{ steps.tag.outputs.crate }}
+      bin: ${{ steps.tag.outputs.bin }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: tag
+        run: node scripts/pack.mjs check-tag "$GITHUB_REF_NAME"
   build:
     name: build (${{ matrix.target }})
+    needs: check
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: true
@@ -19,6 +40,8 @@ jobs:
           # Both macOS targets build on Apple silicon (macos-latest); the x86_64 one is a cross build.
           - { target: aarch64-apple-darwin, os: macos-latest }
           - { target: x86_64-apple-darwin, os: macos-latest }
+    env:
+      CANVAS_UI_DIST: ${{ github.workspace }}/extensions/canvas/ui/dist
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -30,18 +53,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - run: node scripts/pack.mjs ui
-      - run: cargo build --release --locked --target ${{ matrix.target }}
-        env:
-          CANVAS_UI_DIST: ${{ github.workspace }}/extensions/canvas/ui/dist
-      - run: node scripts/pack.mjs collect --target ${{ matrix.target }}
+      - run: node scripts/pack.mjs ui --only "${{ needs.check.outputs.id }}"
+      - run: cargo build --release --locked --target ${{ matrix.target }} -p "${{ needs.check.outputs.crate }}" --bin "${{ needs.check.outputs.bin }}"
+      - run: node scripts/pack.mjs collect --target ${{ matrix.target }} --only "${{ needs.check.outputs.id }}"
       - uses: actions/upload-artifact@v4
         with:
           name: bin-${{ matrix.target }}
           path: release/
   publish:
-    needs: build
+    needs: [check, build]
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -50,17 +73,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node scripts/pack.mjs ui
+      - run: node scripts/pack.mjs ui --only "${{ needs.check.outputs.id }}"
       - uses: actions/download-artifact@v4
         with:
           pattern: bin-*
           path: release/
           merge-multiple: true
-      - run: node scripts/pack.mjs manifests
+      - run: node scripts/pack.mjs entry --only "${{ needs.check.outputs.id }}" --tag "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
+      # Immutable Releases are on: a published Release cannot change, so every
+      # file goes onto a draft first, and the draft is published last.
       - name: Publish the Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release/* \
+          gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag \
             --title "$GITHUB_REF_NAME" \
-            --notes "Extensions in this Release: $(ls release/*.manifest.json | xargs -n1 basename | sed 's/\.manifest\.json//' | paste -sd, -)."
+            --notes "${{ needs.check.outputs.id }} $(jq -r .version release/*.version.json), built for the four platforms PDO runs on. Install it from PDO's Marketplace with the Source \`$GITHUB_REPOSITORY\`."
+          gh release edit "$GITHUB_REF_NAME" --draft=false
+  index:
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/index.yml
