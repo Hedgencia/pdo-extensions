@@ -39,9 +39,11 @@ export function readExtensions(root = ".") {
       const dir = join(folder, entry.name);
       const meta = JSON.parse(readFileSync(join(dir, "extension.json"), "utf8"));
       const cargo = readFileSync(join(dir, "Cargo.toml"), "utf8");
-      const version = /^version\s*=\s*"([^"]+)"/m.exec(cargo)?.[1];
+      // The `[package]` table only, wherever it sits in the file.
+      const pkg = /^\[package\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(cargo)?.[1] ?? "";
+      const version = /^version\s*=\s*"([^"]+)"/m.exec(pkg)?.[1];
       if (!version) throw new Error(`${dir}/Cargo.toml has no version of its own: each extension has one`);
-      const crate = /^name\s*=\s*"([^"]+)"/m.exec(cargo)?.[1];
+      const crate = /^name\s*=\s*"([^"]+)"/m.exec(pkg)?.[1];
       if (meta.id !== entry.name) throw new Error(`${dir}: extension.json's id is "${meta.id}", not the folder's name`);
       return { dir: join("extensions", entry.name), crate, version, publish: meta.publish !== false, ...meta };
     });
@@ -88,6 +90,9 @@ export function versionEntry(ext, { repo, tag, release }) {
   const adds = {};
   for (const [kind, names] of Object.entries(ext.adds ?? {})) {
     if (!ADDS.includes(kind)) throw new Error(`${ext.dir}/extension.json: "adds.${kind}" is not one of ${ADDS.join(", ")}`);
+    if (!Array.isArray(names) || !names.every((n) => typeof n === "string" && n.trim() !== "")) {
+      throw new Error(`${ext.dir}/extension.json: "adds.${kind}" must be a list of names`);
+    }
     adds[kind] = names;
   }
   return {

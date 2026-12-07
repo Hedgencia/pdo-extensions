@@ -72,6 +72,16 @@ test("an entry refuses a kind of addition PDO does not read", () => {
   assert.throws(() => versionEntry(ext, { repo: "acme/tools", tag: "hello-v0.3.0", release }), /adds\.widgets/);
 });
 
+test("an entry refuses an addition that is not a list of names", () => {
+  const ext = { ...hello(), adds: { screens: "Hello" } };
+  assert.throws(() => versionEntry(ext, { repo: "acme/tools", tag: "hello-v0.3.0", release }), /list of names/);
+});
+
+test("the version is the [package] table's, not a dependency's", () => {
+  const found = readExtensions(join(here, "fixtures/repo")).find((e) => e.id === "hello");
+  assert.equal(found.version, "0.3.0");
+});
+
 test("the index is regenerated from the published Releases, newest version first", () => {
   const entry = (version, name = "Hello") => ({
     ...versionEntry(hello(), { repo: "acme/tools", tag: `hello-v${version}`, release }),

@@ -7,7 +7,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-# Each publication rewrites the same file: one at a time, none cancelled.
+# Each publication rewrites the same file: one at a time. GitHub keeps one pending
+# run per group, so a third publication close behind may cancel the second's
+# index job; the index stays whole, each run regenerating it from every Release.
 concurrency:
   group: pdo-index
   cancel-in-progress: false

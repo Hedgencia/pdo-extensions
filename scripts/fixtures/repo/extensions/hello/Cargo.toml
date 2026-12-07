@@ -1,3 +1,6 @@
+[dependencies]
+some-dep = { version = "9.9.9" }
+
 [package]
 name = "pdo-ext-hello"
 version = "0.3.0"

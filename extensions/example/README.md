@@ -30,9 +30,11 @@ data in `~/.pdo/extensions/example/` is kept).
 
 ## Take it out into your own repository
 
-1. Copy the repository's layout: `Cargo.toml` (the workspace), `Makefile`, `scripts/`,
-   `.github/workflows/`, `LICENSE`, and this folder under `extensions/<your id>/`. Delete
-   `extensions/canvas/`, `pdo-index.json` and the canvas lines of `README.md`.
+1. Copy the repository's layout: `Cargo.toml` (the workspace), `Cargo.lock`, `Makefile`,
+   `package.json`, `scripts/`, `.github/workflows/`, `LICENSE`, and this folder under
+   `extensions/<your id>/`. Do not copy the other extensions nor `pdo-index.json` (the workflow
+   writes yours). Nothing in the tooling names an extension: it finds them under `extensions/`.
+   Run `cargo update --workspace` once and commit `Cargo.lock`: the build runs with `--locked`.
 2. **Rename it.** An id is lowercase letters, digits and `-`, starting with a letter or a digit.
    Change it everywhere: `id`, `name` and `bin` in `extension.json`; `name`, `[lib] name` and
    `[[bin]] name` in `Cargo.toml`; the library name in `src/main.rs`; `ID` and `NAME` in

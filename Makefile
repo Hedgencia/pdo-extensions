@@ -1,11 +1,8 @@
 .PHONY: help ui build test lint clean
 
-# The screen of canvas, built once by `make ui`: its build.rs copies it instead of
-# building it again (and a `cargo install --git` has no node_modules to build it with).
-export CANVAS_UI_DIST := $(CURDIR)/extensions/canvas/ui/dist
-
-# The extensions whose screen has its own tests and typecheck.
-UI_CHECKED := extensions/canvas/ui
+# Every extension's screen: `make ui` installs and builds each, and a screen that
+# has `test` or `typecheck` scripts runs them. Nothing here names an extension.
+UIS := $(wildcard extensions/*/ui)
 
 help:
 	@echo "make build   Build every extension: its screen, then its executable, into dist/<id>/"
@@ -25,11 +22,11 @@ build: ui
 
 test: ui
 	node --test scripts/publish.test.mjs
-	for ui in $(UI_CHECKED); do (cd $$ui && pnpm run test) || exit 1; done
+	for ui in $(UIS); do (cd $$ui && pnpm run --if-present test) || exit 1; done
 	cargo test --locked
 
 lint: ui
-	for ui in $(UI_CHECKED); do (cd $$ui && pnpm run typecheck) || exit 1; done
+	for ui in $(UIS); do (cd $$ui && pnpm run --if-present typecheck) || exit 1; done
 	cargo fmt --all -- --check
 	cargo clippy --locked --all-targets -- -D warnings
 

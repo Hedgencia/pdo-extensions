@@ -40,8 +40,6 @@ jobs:
           # Both macOS targets build on Apple silicon (macos-latest); the x86_64 one is a cross build.
           - { target: aarch64-apple-darwin, os: macos-latest }
           - { target: x86_64-apple-darwin, os: macos-latest }
-    env:
-      CANVAS_UI_DIST: ${{ github.workspace }}/extensions/canvas/ui/dist
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -86,9 +84,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag \
+          # A re-run after a failure finds its draft: it attaches the files again.
+          if gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null | grep -q true; then
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag \
             --title "$GITHUB_REF_NAME" \
             --notes "${{ needs.check.outputs.id }} $(jq -r .version release/*.version.json), built for the four platforms PDO runs on. Install it from PDO's Marketplace with the Source \`$GITHUB_REPOSITORY\`."
+          fi
           gh release edit "$GITHUB_REF_NAME" --draft=false
   index:
     needs: publish
