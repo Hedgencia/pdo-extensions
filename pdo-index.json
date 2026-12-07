@@ -1,0 +1,61 @@
+{
+  "format": 1,
+  "extensions": [
+    {
+      "id": "canvas",
+      "name": "Canvas",
+      "description": "Infinite Excalidraw canvases, listed by Project, with live collaboration and agent or terminal nodes.",
+      "readme": "https://raw.githubusercontent.com/Loulen/pdo-extensions/canvas-v0.2.0/extensions/canvas/README.md",
+      "versions": [
+        {
+          "version": "0.2.0",
+          "contract": "1.0",
+          "hooks": [
+            "on_event",
+            "session_env",
+            "session_preamble"
+          ],
+          "adds": {
+            "screens": [
+              "Canvas"
+            ],
+            "commands": [
+              "canvas"
+            ],
+            "web_addresses": [
+              "/ext/canvas/"
+            ]
+          },
+          "published_at": "2026-12-07T15:16:36Z",
+          "ui": {
+            "url": "https://github.com/Loulen/pdo-extensions/releases/download/canvas-v0.2.0/canvas-ui.js",
+            "sha256": "828b86da51b2089c126d8813d301aa3829f51833223b0e9f7d033328bbaed9e7",
+            "size": 182510
+          },
+          "executables": {
+            "x86_64-unknown-linux-gnu": {
+              "url": "https://github.com/Loulen/pdo-extensions/releases/download/canvas-v0.2.0/canvas-x86_64-unknown-linux-gnu",
+              "sha256": "3d3564378822872053fe22fb9e23884fc7cfe3da541b0a0a0cbd815abeee6a47",
+              "size": 30856624
+            },
+            "aarch64-unknown-linux-gnu": {
+              "url": "https://github.com/Loulen/pdo-extensions/releases/download/canvas-v0.2.0/canvas-aarch64-unknown-linux-gnu",
+              "sha256": "9d69d37a8995aa726fedae17934a2d41d34219abad570d6f190644157d11aed7",
+              "size": 30498696
+            },
+            "x86_64-apple-darwin": {
+              "url": "https://github.com/Loulen/pdo-extensions/releases/download/canvas-v0.2.0/canvas-x86_64-apple-darwin",
+              "sha256": "9a0bb6a98a166ce57930c19c4fd9d323a08481abd6e0030b7a0d0601ce527878",
+              "size": 29303920
+            },
+            "aarch64-apple-darwin": {
+              "url": "https://github.com/Loulen/pdo-extensions/releases/download/canvas-v0.2.0/canvas-aarch64-apple-darwin",
+              "sha256": "c3644dd980dc1b6caa9d0c2479a7b34132f12e60b0f33e82d5a594ad5f16917f",
+              "size": 29109664
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
