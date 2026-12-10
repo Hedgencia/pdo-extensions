@@ -57,7 +57,7 @@ On a node whose session is up, **Open in Mosaic**, in the toolbar of the node's 
 </td>
 <td width="50%">
   <!-- scene: from-a-node -->
-  <a href="#what-it-declares"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/from-a-node.jpg"><source srcset="docs/assets/readme/from-a-node.gif" type="image/gif"><img src="docs/assets/readme/from-a-node.jpg" alt="Selecting the Tests node on a Run's canvas, clicking Open in Mosaic in its detail, and its terminal joining the two already in the mosaic" width="100%" /></picture></a>
+  <a href="#what-it-declares"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/from-a-node.jpg"><source srcset="docs/assets/readme/from-a-node.gif" type="image/gif"><img src="docs/assets/readme/from-a-node.jpg" alt="A Run's canvas with the Tests node selected: the picture zooms on the toolbar of the node's detail, Open in Mosaic is clicked, and it zooms back out on the mosaic, where the node's terminal has joined the two already there" width="100%" /></picture></a>
 </td>
 </tr>
 <tr>

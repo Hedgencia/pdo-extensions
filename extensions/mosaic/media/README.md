@@ -61,7 +61,9 @@ screen, or the film shows the old one.
 | Scene | What it films | Published |
 |---|---|---|
 | `mosaic` | Mosaic opened from the top bar, then four terminals of two Runs added until the 2×2 grid shows. a: the first one found by typing in the search; b: all picked from the list | a |
-| `from-a-node` | on a Run's canvas, a running node selected and **Open in Mosaic** clicked in its detail. a: its terminal joins two others; b: one other | a |
+| `from-a-node` | a Run's canvas with a running node selected: the picture zooms (×2.3, in the page: a scale of `<body>`) on the toolbar of the node's detail, **Open in Mosaic** is clicked, and it zooms back out on the mosaic, where the terminal joins two others. a: the node is already selected; b: it is selected on camera first | a |
 | `panes` | a mosaic of four: ✕ on a pane, and a node's session that ends (`pdo node kill`, off the screen). a: ✕ first; b: the session ends first, then its pane is removed | a |
 
 Every scene films at 1280×720 with the interface at 100 % (`pdo.ui.scale`), published at 960×600.
+A zoom repaints the whole picture at each frame, so `from-a-node` is the heaviest GIF for its length:
+keep it short.
